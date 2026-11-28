@@ -151,6 +151,7 @@ export async function run(env = process.env) {
       ? Math.max(0, Number(env.IDLE_MINUTES ?? 15)) * 60000
       : 0;
   let idleSince = null;
+  let limitWaiting = false;
   let accepted = 0;
   let connection;
   try {
@@ -168,9 +169,28 @@ export async function run(env = process.env) {
             continue;
           }
           console.log(`Nothing queued for ${Math.round(idleMs / 1000)} seconds. Stopping.`);
+        } else if (
+          job.resumeAt &&
+          !env.CAMPAIGN_TEST_ID &&
+          job.resumeAt < deadline - 120000
+        ) {
+          // The 24-hour allowance is used up, but room frees as old sends age
+          // out. Wait in one-minute steps (which also keeps the dashboard's
+          // "sender last seen" fresh) and carry on, instead of needing another
+          // Run workflow in the middle of the night.
+          if (!limitWaiting) {
+            console.log(`Daily allowance reached. Waiting until ${new Date(job.resumeAt).toISOString()} to continue.`);
+            limitWaiting = true;
+          }
+          await pause(
+            Math.max(1000, Math.min(job.resumeAt - Date.now() + 2000, Number(env.LIMIT_POLL_MS) || 60000)),
+          );
+          continue;
         } else console.log(job.reason);
         break;
       }
+      if (limitWaiting && !job.wait) console.log("Room in the allowance again. Continuing.");
+      if (!job.wait) limitWaiting = false;
       idleSince = null;
       if (job.wait) {
         await pause(Math.min(60, Math.max(0.05, job.wait)) * 1000);

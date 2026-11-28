@@ -94,3 +94,34 @@ test("A manual run waits for work, then sends it; a scheduled run exits at once"
     globalThis.fetch = realFetch;
   }
 });
+test("At the daily limit the sender waits for room, then continues", async () => {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  let claims = 0;
+  globalThis.fetch = async (url, options) => {
+    const action = url.split("/").pop();
+    calls.push(action);
+    const body = JSON.parse(options.body);
+    if (action === "claim") {
+      claims++;
+      if (claims <= 2)
+        return new Response(JSON.stringify({ stop: true, reason: "Rolling daily allowance reached", resumeAt: Date.now() + 20 }));
+      if (claims === 3) return new Response(JSON.stringify({ ...job, claim: body.claim }));
+      return new Response(JSON.stringify({ stop: true, reason: "No queued campaign" }));
+    }
+    return new Response(JSON.stringify({ ok: true }));
+  };
+  try {
+    await run({
+      CAMPAIGN_RUNNER_TOKEN: "synthetic",
+      CAMPAIGN_API: "https://example.test",
+      GITHUB_EVENT_NAME: "schedule",
+      LIMIT_POLL_MS: "5",
+      MAX_MINUTES: "10",
+    });
+    // Two waits at the limit, then the claimed email is handled (it fails here: no SMTP password).
+    assert.deepEqual(calls, ["claim", "claim", "claim", "report"]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

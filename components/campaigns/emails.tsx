@@ -720,7 +720,7 @@ function Send({
           </dl>
           {receiving.length > email.settings.dailyLimit - email.settings.used && (
             <p className={styles.flag}>
-              More emails than today&apos;s remaining allowance. Sending pauses at the limit and needs another Run workflow when space frees up.
+              More emails than the {email.settings.dailyLimit - email.settings.used} left in the 24-hour allowance. The first ones go out now. The sender then waits at the limit and continues on its own as older emails age out, as long as its run is still going (up to 5.5 hours after Run workflow).
             </p>
           )}
           <h3>Test email (optional)</h3>
@@ -977,10 +977,18 @@ function Dashboard({ email, setEmail }: { email: Email; setEmail: (e: Email) => 
         {limited && state === "running" && (
           <div className={styles.warning}>
             <strong>Daily limit reached ({settings.dailyLimit} emails in 24 hours).</strong>
-            <span>Room frees up from {when(settings.resumeAt)}. Then press Run workflow again to continue.</span>
-            <a className={styles.buttonLink} href={settings.workflowUrl} target="_blank" rel="noreferrer">
-              Open Run workflow
-            </a>
+            {senderAsleep ? (
+              <>
+                <span>Room frees up from {when(settings.resumeAt)}. The sender has stopped, so press Run workflow after that time to continue.</span>
+                <a className={styles.buttonLink} href={settings.workflowUrl} target="_blank" rel="noreferrer">
+                  Open Run workflow
+                </a>
+              </>
+            ) : (
+              <span>
+                The sender is waiting and continues on its own from {when(settings.resumeAt)} as room frees up. Nothing to do. Keep this email running.
+              </span>
+            )}
           </div>
         )}
         {(stats?.last_error || email.last_error) && state !== "running" && (
