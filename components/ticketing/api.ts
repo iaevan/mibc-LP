@@ -15,7 +15,9 @@ export type Attendee = {
 
 export type EventInfo = { id: number; name: string; updatedAt: number };
 
-export type Bootstrap = { username: string; event: EventInfo; attendees: Attendee[]; serverTime: number };
+export type SupportSummary = { waiting: number; unread: number };
+
+export type Bootstrap = { username: string; event: EventInfo; attendees: Attendee[]; support?: SupportSummary; serverTime: number };
 
 export type CheckInResult = { result: 'checked_in' | 'already' | 'not_found'; attendee: Attendee | null };
 

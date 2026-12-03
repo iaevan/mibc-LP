@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError, formatTime, normalizeToken, type Attendee, type Bootstrap, type CheckInResult, type EventInfo } from './api';
+import { api, ApiError, formatTime, normalizeToken, type Attendee, type Bootstrap, type CheckInResult, type EventInfo, type SupportSummary } from './api';
 import { Dashboard } from './dashboard';
 import { MailPanel } from './mail';
+import { SupportPanel } from './support';
 import { signal } from './feedback';
 import { Scanner } from './scanner';
 import styles from './ticketing.module.css';
@@ -29,7 +30,8 @@ export function TicketApp() {
   const [username, setUsername] = useState('');
   const [event, setEvent] = useState<EventInfo | null>(null);
   const [attendees, setAttendees] = useState<Attendee[]>([]);
-  const [tab, setTab] = useState<'scan' | 'event' | 'mail'>('scan');
+  const [tab, setTab] = useState<'scan' | 'event' | 'mail' | 'support'>('scan');
+  const [support, setSupport] = useState<SupportSummary>({ waiting: 0, unread: 0 });
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [offline, setOffline] = useState(false);
@@ -74,6 +76,7 @@ export function TicketApp() {
       setAttendees(data.attendees.map(attendee => (!attendee.checkedInAt && waiting.has(attendee.token)
         ? { ...attendee, checkedInAt: waiting.get(attendee.token)!, checkedInBy: data.username } : attendee)));
       setEvent(data.event);
+      if (data.support) setSupport(data.support);
       setUsername(data.username);
       setOffline(false);
       setPhase('ready');
@@ -241,6 +244,11 @@ export function TicketApp() {
             <MailPanel active={tab === 'mail'} onUnauthorized={signedOut} />
           </section>
         )}
+        {tab === 'support' && (
+          <section className={styles.panel}>
+            <SupportPanel active={tab === 'support'} username={username} onUnauthorized={signedOut} onSummary={setSupport} />
+          </section>
+        )}
       </main>
 
       <nav className={styles.tabs} aria-label="Ticket desk sections">
@@ -255,6 +263,13 @@ export function TicketApp() {
         <button type="button" aria-current={tab === 'mail' ? 'page' : undefined} onClick={() => { setTab('mail'); }}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
           Mail
+        </button>
+        <button type="button" aria-current={tab === 'support' ? 'page' : undefined} onClick={() => { setTab('support'); }}>
+          <span className={styles.tabIcon}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /></svg>
+            {support.waiting > 0 && <span className={styles.tabBadge} aria-label={`${support.waiting} waiting`}>{support.waiting}</span>}
+          </span>
+          Support
         </button>
       </nav>
     </div>

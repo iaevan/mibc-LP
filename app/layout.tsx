@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { SITE_URL, structuredData } from '@/lib/site';
+import { SupportBubble } from '@/components/support/support-bubble';
 import './globals.css';
 
 const siteUrl = SITE_URL;
@@ -40,5 +41,5 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: '#23090f', width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><head><link rel="preload" href="/fonts/dm-sans.woff2" as="font" type="font/woff2" crossOrigin="anonymous" /><link rel="preload" href="/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossOrigin="anonymous" /></head><body><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }} />{children}</body></html>;
+  return <html lang="en"><head><link rel="preload" href="/fonts/dm-sans.woff2" as="font" type="font/woff2" crossOrigin="anonymous" /><link rel="preload" href="/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossOrigin="anonymous" /></head><body><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }} />{children}<SupportBubble /></body></html>;
 }

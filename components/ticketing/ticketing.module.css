@@ -96,7 +96,7 @@
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-top: 1px solid var(--line);
   background: rgba(26, 7, 12, .98);
   padding-bottom: env(safe-area-inset-bottom);
@@ -383,3 +383,36 @@
 /* Scanner extras */
 .scanTip { position: absolute; left: 0; right: 0; top: 12px; margin: 0; padding: 0 70px; text-align: center; color: #fff; font-size: .9rem; font-weight: 600; text-shadow: 0 1px 6px rgba(0, 0, 0, .8); pointer-events: none; }
 .zoomButton { position: absolute; top: 8px; right: max(12px, env(safe-area-inset-right)); width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .5); background: rgba(0, 0, 0, .55); color: #fff !important; font-weight: 700 !important; touch-action: manipulation; }
+
+/* Support tab */
+.tabIcon { position: relative; display: grid; place-items: center; }
+.tabBadge { position: absolute; top: -6px; left: 14px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font-size: .68rem; font-weight: 800; line-height: 18px; text-align: center; }
+.supportScroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.supportTitle { margin: 4px 0 4px; font-weight: 700; font-size: clamp(1.45rem, 5.4vw, 2rem); line-height: 1.15; letter-spacing: -.015em; }
+.segmentedTwo { grid-template-columns: repeat(2, 1fr); }
+.unreadDot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(224, 48, 63, .25); }
+.pill[data-support='open'] { background: rgba(240, 166, 35, .16); color: #f2c879; }
+.pill[data-support='answered'] { background: rgba(31, 174, 108, .18); color: #7ee2b0; }
+
+.supportThread { position: absolute; inset: 0; display: flex; flex-direction: column; max-width: 760px; margin: 0 auto; }
+.supportHead { display: grid; gap: 8px; padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.supportHead .linkButton { justify-self: start; }
+.supportWho { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.supportWho h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; overflow-wrap: anywhere; }
+.supportMatch { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: .88rem; line-height: 1.5; color: var(--muted); }
+.supportMatch b { color: var(--ink); }
+.supportHead .row button { min-height: 40px; font-size: .9rem; }
+
+.supportMessages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.bubbleVisitor, .bubbleStaff { max-width: 85%; padding: 9px 12px; border-radius: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.bubbleVisitor { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 4px; }
+.bubbleStaff { align-self: flex-end; background: #6b1a26; border-bottom-right-radius: 4px; }
+.bubbleVisitor b, .bubbleStaff b { display: block; font-size: .75rem; color: #ffb3bd; }
+.bubbleVisitor p, .bubbleStaff p { margin: 2px 0; white-space: pre-wrap; }
+.bubbleVisitor time, .bubbleStaff time { font-size: .7rem; color: var(--muted); }
+.supportSystem { align-self: center; max-width: 90%; margin: 0; color: var(--muted); font-size: .8rem; text-align: center; }
+
+.supportComposer { display: grid; gap: 8px; padding: 10px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: var(--bg); }
+.supportComposer textarea { width: 100%; min-height: 72px; max-height: 40dvh; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.supportComposer textarea:focus { border-color: #c05a68; outline: none; box-shadow: 0 0 0 3px rgba(224, 48, 63, .25); }
+@media (min-width: 640px) { .supportComposer { grid-template-columns: 1fr auto; align-items: end; } .supportComposer .errorText { grid-column: 1 / -1; } }

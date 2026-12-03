@@ -3,6 +3,7 @@ import {
 } from './ticketing-shared.mjs';
 import { MailError, handleMailApi, handleRunnerApi } from './mail.mjs';
 import { CaseError, handleCaseAdminApi } from './cases.mjs';
+import { SupportError, handleSupportAdminApi, supportSummary } from './support.mjs';
 
 export const API_PREFIX = '/api/tm/';
 const EVENT_ID = 1;
@@ -127,11 +128,12 @@ async function logout(request, env) {
 }
 
 async function bootstrap(env, username) {
-  const [event, attendees] = await Promise.all([
+  const [event, attendees, support] = await Promise.all([
     getEvent(env),
     env.DB.prepare(`SELECT ${ATTENDEE_COLUMNS} FROM attendees WHERE event_id = ? ORDER BY name COLLATE NOCASE`).bind(EVENT_ID).all(),
+    supportSummary(env).catch(() => ({ waiting: 0, unread: 0 })),
   ]);
-  return json({ username, event, attendees: attendees.results.map(toAttendee), serverTime: Date.now() });
+  return json({ username, event, attendees: attendees.results.map(toAttendee), support, serverTime: Date.now() });
 }
 
 async function checkIn(request, env, ctx, username) {
@@ -324,6 +326,11 @@ async function route(request, env, ctx) {
     if (response) return response;
   }
 
+  if (path === 'support' || path.startsWith('support/')) {
+    const response = await handleSupportAdminApi(request, env, path, username);
+    if (response) return response;
+  }
+
   if (path === 'ticket-template' && method === 'GET') return ticketTemplate(env);
 
   const match = path.match(/^attendees\/(\d+)(\/attendance|\/ticket)?$/);
@@ -342,7 +349,7 @@ export async function handleTicketApi(request, env, ctx) {
     if (!env.DB) throw new HttpError(503, 'Ticket database is not connected');
     return await route(request, env, ctx);
   } catch (error) {
-    if (error instanceof HttpError || error instanceof MailError || error instanceof CaseError) return json({ error: error.message }, error.status);
+    if (error instanceof HttpError || error instanceof MailError || error instanceof CaseError || error instanceof SupportError) return json({ error: error.message }, error.status);
     console.error('Ticket API error', error);
     return json({ error: 'Something went wrong. Try again.' }, 500);
   }
