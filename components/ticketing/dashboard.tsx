@@ -32,8 +32,11 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
   const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Attendee | null>(null);
-  const [panel, setPanel] = useState<'none' | 'add' | 'import' | 'events' | 'settings'>('none');
+  const [panel, setPanel] = useState<'none' | 'add' | 'import' | 'settings'>('none');
   const [ticketRun, setTicketRun] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // A button far up the page (the checklist) opens a panel lower down, so bring it into view.
+  useEffect(() => { if (panel !== 'none') panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [panel]);
 
   // Throwaway test tickets are not part of the headcount.
   const counted = useMemo(() => attendees.filter(attendee => attendee.source !== 'test'), [attendees]);
@@ -83,7 +86,7 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
 
   return (
     <div className={styles.dashboard}>
-      <EventName event={event} onEvent={onEvent} />
+      <EventBar current={event} onSwitch={onSwitchEvent} />
       <Checklist
         event={event}
         attendees={attendees}
@@ -93,16 +96,27 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
         onUpsert={onUpsert}
         onOpenMail={onOpenMail}
       />
-      <div className={styles.actions}>
-        <button type="button" className={styles.secondary} aria-expanded={panel === 'events'} onClick={() => setPanel(panel === 'events' ? 'none' : 'events')}>Switch or new event</button>
-        <button type="button" className={styles.secondary} aria-expanded={panel === 'settings'} onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}>Event settings</button>
-      </div>
-      {panel === 'events' && <EventSwitcher current={event} onSwitch={id => { setPanel('none'); onSwitchEvent(id); }} onClose={() => setPanel('none')} />}
-      {panel === 'settings' && <EventSettings event={event} onEvent={onEvent} onTemplate={() => { void onReload().then(() => setTicketRun(run => run + 1)); }} />}
 
+      <div className={styles.actions}>
+        <button type="button" className={styles.secondary} aria-expanded={panel === 'settings'} onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}>Event settings</button>
+        <button type="button" className={styles.secondary} aria-expanded={panel === 'import'} onClick={() => setPanel(panel === 'import' ? 'none' : 'import')}>Import CSV</button>
+        <button type="button" className={styles.secondary} aria-expanded={panel === 'add'} onClick={() => setPanel(panel === 'add' ? 'none' : 'add')}>Add person</button>
+        <button type="button" className={styles.secondary} onClick={exportCsv} disabled={!total}>Export CSV</button>
+      </div>
+
+      {panel !== 'none' && (
+        <div ref={panelRef} className={styles.panelArea}>
+          {panel === 'settings' && <EventSettings event={event} onEvent={onEvent} empty={attendees.length === 0} onDeleted={() => onSwitchEvent(1)} onTemplate={() => { void onReload().then(() => setTicketRun(run => run + 1)); }} />}
+          {panel === 'add' && <AddPerson onAdded={attendee => { onUpsert(attendee); setSelected(attendee); setPanel('none'); setTicketRun(run => run + 1); }} />}
+          {panel === 'import' && <ImportCsv onImported={async () => { await onReload(); setTicketRun(run => run + 1); }} />}
+        </div>
+      )}
+      <TicketMaker event={event} attendees={attendees} trigger={ticketRun} onUpsert={onUpsert} />
+
+      <h2 className={styles.sectionTitle}>Attendance</h2>
       <div className={styles.stats}>
         <div className={styles.statWide}>
-          <div className={styles.statHead}><span>Attendance</span><b>{rate}%</b></div>
+          <div className={styles.statHead}><span>Checked in</span><b>{rate}%</b></div>
           <div className={styles.meter} role="progressbar" aria-valuenow={rate} aria-valuemin={0} aria-valuemax={100} aria-label="Attendance">
             <span style={{ width: `${rate}%` }} />
           </div>
@@ -112,16 +126,6 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
         <div className={styles.stat}><b>{total - present}</b><span>Not yet</span></div>
         <div className={styles.stat}><b>{lastHour}</b><span>Last hour</span></div>
       </div>
-
-      <div className={styles.actions}>
-        <button type="button" className={styles.secondary} aria-expanded={panel === 'add'} onClick={() => setPanel(panel === 'add' ? 'none' : 'add')}>Add person</button>
-        <button type="button" className={styles.secondary} aria-expanded={panel === 'import'} onClick={() => setPanel(panel === 'import' ? 'none' : 'import')}>Import CSV</button>
-        <button type="button" className={styles.secondary} onClick={exportCsv} disabled={!total}>Export CSV</button>
-      </div>
-
-      {panel === 'add' && <AddPerson onAdded={attendee => { onUpsert(attendee); setSelected(attendee); setPanel('none'); setTicketRun(run => run + 1); }} />}
-      {panel === 'import' && <ImportCsv onImported={async () => { await onReload(); setTicketRun(run => run + 1); }} />}
-      <TicketMaker event={event} attendees={attendees} trigger={ticketRun} onUpsert={onUpsert} />
 
       <div className={styles.listTools}>
         <input
@@ -176,51 +180,6 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
         />
       )}
     </div>
-  );
-}
-
-function EventName({ event, onEvent }: { event: EventInfo; onEvent: (event: EventInfo) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function save(formEvent: FormEvent<HTMLFormElement>) {
-    formEvent.preventDefault();
-    const name = String(new FormData(formEvent.currentTarget).get('name') ?? '');
-    setBusy(true);
-    setError('');
-    try {
-      const result = await api<{ event: EventInfo }>('event', { method: 'PATCH', body: { name } });
-      onEvent(result.event);
-      setEditing(false);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not save');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!editing) {
-    return (
-      <div className={styles.eventName}>
-        <span className={styles.kicker}>Event</span>
-        <h1>{event.name}</h1>
-        <button type="button" className={styles.linkButton} onClick={() => setEditing(true)}>Edit name</button>
-      </div>
-    );
-  }
-  return (
-    <form className={styles.eventForm} onSubmit={save}>
-      <label>
-        <span>Event name</span>
-        <input name="name" defaultValue={event.name} maxLength={120} required autoFocus />
-      </label>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-      <div className={styles.row}>
-        <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-        <button type="button" className={styles.secondary} onClick={() => setEditing(false)}>Cancel</button>
-      </div>
-    </form>
   );
 }
 
@@ -620,7 +579,8 @@ Your entry ticket is attached to this email. Please bring it, on your phone or p
 Warm regards,
 NSU MIBC`;
 
-function EventSwitcher({ current, onSwitch, onClose }: { current: EventInfo; onSwitch: (id: number) => void; onClose: () => void }) {
+// The one place to see which event you are working on, switch to another, or start a new one.
+function EventBar({ current, onSwitch }: { current: EventInfo; onSwitch: (id: number) => void }) {
   const [events, setEvents] = useState<EventSummary[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -630,7 +590,7 @@ function EventSwitcher({ current, onSwitch, onClose }: { current: EventInfo; onS
     try { setEvents((await api<{ events: EventSummary[] }>('events')).events); }
     catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not load events'); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, current.id, current.name, current.eventDate]);
 
   async function create(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -645,6 +605,8 @@ function EventSwitcher({ current, onSwitch, onClose }: { current: EventInfo; onS
           copyFrom: form.get('copy') === 'on' ? current.id : null,
         },
       });
+      setCreating(false);
+      setBusy(false);
       onSwitch(result.event.id);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Could not create the event');
@@ -652,56 +614,43 @@ function EventSwitcher({ current, onSwitch, onClose }: { current: EventInfo; onS
     }
   }
 
-  async function remove(event: EventSummary) {
-    if (!window.confirm(`Delete the empty event "${event.name}"?`)) return;
-    try { await api(`events/${event.id}`, { method: 'DELETE' }); await load(); }
-    catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not delete'); }
-  }
+  const list = events ?? [{ id: current.id, name: current.name, eventDate: current.eventDate, venue: current.venue, total: 0, present: 0 } as EventSummary];
+  const details = [current.eventDate, current.eventTime, current.venue].filter(Boolean).join(' · ');
 
   return (
-    <div className={styles.card}>
-      <h2>Events</h2>
-      <ul className={styles.eventList}>
-        {(events ?? []).map(event => (
-          <li key={event.id}>
-            <button type="button" aria-current={event.id === current.id ? 'true' : undefined} onClick={() => (event.id === current.id ? onClose() : onSwitch(event.id))}>
-              <span className={styles.personText}>
-                <b>{event.name}</b>
-                <small>{[event.eventDate, event.venue].filter(Boolean).join(' · ') || 'No date yet'} · {event.present}/{event.total} attended</small>
-              </span>
-              {event.id === current.id && <span className={styles.pill} data-present="yes">Open</span>}
-            </button>
-            {event.id !== 1 && event.total === 0 && event.id !== current.id && (
-              <button type="button" className={styles.linkButton} onClick={() => remove(event)}>Delete</button>
-            )}
-          </li>
-        ))}
-        {!events && !error && <li className={styles.empty}>Loading…</li>}
-      </ul>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-      {!creating ? (
-        <button type="button" className={styles.primary} onClick={() => setCreating(true)}>New event</button>
-      ) : (
+    <section className={styles.eventBar} aria-label="Event">
+      <label>
+        <span className={styles.kicker}>You are working on this event</span>
+        <select value={current.id} onChange={change => onSwitch(Number(change.target.value))} aria-label="Choose event">
+          {list.map(item => <option key={item.id} value={item.id}>{item.name}{item.eventDate ? ` (${item.eventDate})` : ''}</option>)}
+        </select>
+      </label>
+      <p className={styles.hint}>{details || 'No date or venue yet. Add them in Event settings.'}</p>
+      {!creating && <button type="button" className={styles.secondary} onClick={() => setCreating(true)}>+ New event</button>}
+      {creating && (
         <form className={styles.editForm} onSubmit={create}>
-          <label><span>Event name</span><input name="name" required maxLength={120} autoFocus autoComplete="off" /></label>
+          <h2>Start a new event</h2>
+          <p className={styles.hint}>Every event has its own people, banner, email text and check-ins, so events never mix.</p>
+          <label><span>Event name</span><input name="name" required maxLength={120} autoFocus autoComplete="off" placeholder="Example: Web Workshop" /></label>
           <label><span>Date</span><input name="eventDate" maxLength={60} placeholder="12th December, 2026" autoComplete="off" /></label>
           <label><span>Time</span><input name="eventTime" maxLength={40} placeholder="6PM" autoComplete="off" /></label>
           <label><span>Venue</span><input name="venue" maxLength={120} autoComplete="off" /></label>
           <label className={styles.checkRow}>
             <input type="checkbox" name="copy" defaultChecked />
-            <span>Copy the email text and banner design from {current.name}</span>
+            <span>Reuse the email text and banner design from {current.name}</span>
           </label>
           <div className={styles.row}>
             <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Creating…' : 'Create and open'}</button>
-            <button type="button" className={styles.secondary} disabled={busy} onClick={() => setCreating(false)}>Cancel</button>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => { setCreating(false); setError(''); }}>Cancel</button>
           </div>
         </form>
       )}
-    </div>
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+    </section>
   );
 }
 
-function EventSettings({ event, onEvent, onTemplate }: { event: EventInfo; onEvent: (event: EventInfo) => void; onTemplate: () => void }) {
+function EventSettings({ event, onEvent, onTemplate, empty, onDeleted }: { event: EventInfo; onEvent: (event: EventInfo) => void; onTemplate: () => void; empty: boolean; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -725,6 +674,19 @@ function EventSettings({ event, onEvent, onTemplate }: { event: EventInfo; onEve
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Could not save');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteEvent() {
+    if (!window.confirm(`Delete the empty event "${event.name}"? This cannot be undone.`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`events/${event.id}`, { method: 'DELETE' });
+      onDeleted();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not delete this event');
       setBusy(false);
     }
   }
@@ -787,6 +749,7 @@ function EventSettings({ event, onEvent, onTemplate }: { event: EventInfo; onEve
       </label>
       {message && <p className={styles.success} role="status">{message}</p>}
       {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {event.id !== 1 && empty && <button type="button" className={styles.linkButton} disabled={busy} onClick={deleteEvent}>Delete this empty event</button>}
     </form>
   );
 }

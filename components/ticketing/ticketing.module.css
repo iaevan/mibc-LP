@@ -217,7 +217,8 @@
 .meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #e0303f, #ff7a59); transition: width .4s ease; }
 @media (min-width: 640px) { .stats { grid-template-columns: repeat(4, 1fr); } }
 
-.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 640px) { .actions { grid-template-columns: repeat(4, 1fr); } }
 .actions button { padding: 0 8px; font-size: .92rem; }
 
 .fileButton { position: relative; display: grid !important; place-items: center; min-height: 48px; border-radius: 12px; background: var(--surface-2); border: 1px dashed #8a4252; font-weight: 650; }
@@ -450,3 +451,12 @@ a.primary { display: grid; place-items: center; min-height: 48px; padding: 0 16p
 .previewList li { margin-bottom: 8px; }
 .previewList .editForm { margin-top: 8px; padding: 12px; border: 1px solid var(--line, rgba(255, 255, 255, .15)); border-radius: 10px; }
 .preview summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; font-weight: 600; }
+
+/* Event picker and layout */
+.eventBar { display: grid; gap: 10px; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.eventBar > label { display: grid; gap: 8px; }
+.eventBar select { width: 100%; min-height: 52px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 1.1rem; font-weight: 700; }
+.eventBar > .hint { margin: 0; }
+.panelArea { display: grid; gap: 12px; scroll-margin-top: 12px; }
+.sectionTitle { margin: 8px 0 -4px; font-size: 1.05rem; font-weight: 700; }
+.eventBar h2 { margin: 0; font-size: 1.1rem; font-weight: 700; }
