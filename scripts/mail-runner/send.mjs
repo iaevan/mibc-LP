@@ -1,4 +1,4 @@
-// Sends queued ticket emails through the club mailbox, at most one per minute.
+// Sends queued ticket emails through the club mailbox, at most five per minute (one every INTERVAL_SECONDS, set in the workflow).
 // Asks the Worker for the next person, sends with SMTP, reports the result, and
 // stops when the queue is paused, finished or idle. Run by GitHub Actions.
 //

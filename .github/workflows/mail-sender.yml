@@ -1,6 +1,6 @@
 name: Mail sender
 
-# Sends queued ticket emails from the ticket desk's Mail tab, one per minute,
+# Sends queued ticket emails from the ticket desk's Mail tab, five per minute,
 # through the club's Hostinger mailbox. Cloudflare Workers cannot reach
 # Hostinger SMTP, so this job does the sending and the Worker keeps the queue.
 # Each run exits at once unless sending was started from the Mail tab.
@@ -41,3 +41,4 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           MAIL_FROM_NAME: NSU MIBC
           MAX_MINUTES: '330'
+          INTERVAL_SECONDS: '12'

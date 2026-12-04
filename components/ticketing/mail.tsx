@@ -31,7 +31,7 @@ type Filter = 'all' | 'test' | 'failed' | 'waiting';
 type Toast = { key: number; kind: 'sent' | 'failed'; text: string };
 
 const POLL_MS = 5000;
-const SEND_EVERY_MS = 60_000;
+const SEND_EVERY_MS = 12_000; // Keep in step with INTERVAL_SECONDS in mail-sender.yml.
 // The GitHub sender checks in at least once a minute while it is working.
 const SENDER_QUIET_MS = 150_000;
 
@@ -242,7 +242,7 @@ export function MailPanel({ active, eventName, onUnauthorized }: { active: boole
       <div className={styles.eventName}>
         <span className={styles.kicker}>Ticket emails</span>
         <h1>Mail queue</h1>
-        <p className={styles.hint}><b>{eventName}</b>. From {data.from ?? 'the club mailbox'}. One email per minute, test users first.</p>
+        <p className={styles.hint}><b>{eventName}</b>. From {data.from ?? 'the club mailbox'}. Five emails per minute, test users first.</p>
       </div>
 
       {!data.runnerReady && (

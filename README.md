@@ -117,7 +117,7 @@ The browser sends the active event in the `x-event-id` header. `worker/ticketing
 
 ### Ticket emails
 
-The **Mail** tab sends each person the orientation invitation with their banner ticket attached, from `info@nsumibc.online` through Hostinger SMTP, at most one email per minute so the domain is not flagged for bulk sending. A list of 140 takes about 140 minutes. Test users always go first. The tab shows a progress bar, the time left, and every person's status, and it can pause, resume, retry failed emails, send the test emails again, and delete all test data.
+The **Mail** tab sends each person the orientation invitation with their banner ticket attached, from `info@nsumibc.online` through Hostinger SMTP, at most five emails per minute (one every 12 seconds, set by `INTERVAL_SECONDS` in `.github/workflows/mail-sender.yml`) so the domain is not flagged for bulk sending. A list of 140 takes about 28 minutes. If Hostinger starts rejecting mail, raise the interval. Test users always go first. The tab shows a progress bar, the time left, and every person's status, and it can pause, resume, retry failed emails, send the test emails again, and delete all test data.
 
 Cloudflare Workers cannot send through Hostinger: its mail servers sit on Cloudflare IPs, which Worker sockets may not connect to. So the Worker keeps the queue and the GitHub Actions workflow `.github/workflows/mail-sender.yml` does the sending. It runs every 10 minutes (or on demand from the Actions tab), exits at once unless sending was started in the Mail tab, and otherwise loops: ask the Worker for the next person, send, report the result, wait out the minute.
 
