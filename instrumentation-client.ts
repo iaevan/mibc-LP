@@ -9,6 +9,17 @@ const host = `${window.location.origin}/mibc-pulse`;
 // The organizer ticket desk shows attendee details, so it never loads analytics.
 const ticketDesk = ['/ticketmanagement', '/admin'].some(path => window.location.pathname.startsWith(path));
 
+// Cloudflare Web Analytics: cookie-free visit counts for the public pages only.
+// The organizer pages (emails, ticket desk, case uploads) hold student details.
+const organizerPage = ['/ticketmanagement', '/admin', '/casemanagement'].some(path => window.location.pathname.startsWith(path));
+if (['nsumibc.online', 'www.nsumibc.online'].includes(window.location.hostname) && !organizerPage) {
+  const beacon = document.createElement('script');
+  beacon.defer = true;
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({ token: '5cef9a1e156246e69564c1a1a74697e7' });
+  document.head.appendChild(beacon);
+}
+
 if (['nsumibc.online', 'www.nsumibc.online'].includes(window.location.hostname) && !ticketDesk) {
   posthog.init(token, {
     api_host: host,
