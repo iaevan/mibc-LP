@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api, formatDateTime, formatTime, type Attendee, type EventInfo, type ImportResult } from './api';
-import { downloadBanner, uploadBanner } from './banner';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { api, eventHeaders, formatDateTime, formatTime, type Attendee, type EventInfo, type EventSummary, type ImportResult } from './api';
+import { downloadBanner, forgetTemplate, generateTickets, uploadBanner } from './banner';
 import { downloadCanvas, drawQr, fileSafe, ticketCard } from './qr';
 import styles from './ticketing.module.css';
 
@@ -18,6 +18,7 @@ type Props = {
   onRemove: (id: number) => void;
   onReload: () => Promise<void>;
   onLogout: () => void;
+  onSwitchEvent: (id: number) => void;
 };
 
 function csvCell(value: string | number | null) {
@@ -25,12 +26,13 @@ function csvCell(value: string | number | null) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRemove, onReload, onLogout }: Props) {
+export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRemove, onReload, onLogout, onSwitchEvent }: Props) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Attendee | null>(null);
-  const [panel, setPanel] = useState<'none' | 'add' | 'import'>('none');
+  const [panel, setPanel] = useState<'none' | 'add' | 'import' | 'events' | 'settings'>('none');
+  const [ticketRun, setTicketRun] = useState(0);
 
   const present = attendees.filter(attendee => attendee.checkedInAt).length;
   const total = attendees.length;
@@ -47,7 +49,7 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
       if (filter === 'present' && !attendee.checkedInAt) return false;
       if (filter === 'absent' && attendee.checkedInAt) return false;
       if (!needle) return true;
-      return [attendee.name, attendee.studentId, attendee.email].some(value => value?.toLowerCase().includes(needle));
+      return [attendee.name, attendee.studentId, attendee.email, attendee.team, attendee.phone].some(value => value?.toLowerCase().includes(needle));
     });
     if (filter === 'present') list = list.slice().sort((a, b) => (b.checkedInAt ?? 0) - (a.checkedInAt ?? 0));
     else list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -60,9 +62,9 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
   const current = selected ? attendees.find(attendee => attendee.id === selected.id) ?? null : null;
 
   function exportCsv() {
-    const header = ['Name', 'ID', 'Email', 'Status', 'Checked in at', 'Checked in by', 'Added by'];
+    const header = ['Name', 'Team', 'Phone', 'ID', 'Email', 'Status', 'Checked in at', 'Checked in by', 'Added by'];
     const rows = attendees.slice().sort((a, b) => a.name.localeCompare(b.name)).map(attendee => [
-      attendee.name, attendee.studentId, attendee.email, attendee.checkedInAt ? 'Present' : 'Absent',
+      attendee.name, attendee.team, attendee.phone, attendee.studentId, attendee.email, attendee.checkedInAt ? 'Present' : 'Absent',
       attendee.checkedInAt ? new Date(attendee.checkedInAt).toISOString() : '', attendee.checkedInBy, attendee.source,
     ]);
     const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\n');
@@ -79,6 +81,12 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
   return (
     <div className={styles.dashboard}>
       <EventName event={event} onEvent={onEvent} />
+      <div className={styles.actions}>
+        <button type="button" className={styles.secondary} aria-expanded={panel === 'events'} onClick={() => setPanel(panel === 'events' ? 'none' : 'events')}>Switch or new event</button>
+        <button type="button" className={styles.secondary} aria-expanded={panel === 'settings'} onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}>Event settings</button>
+      </div>
+      {panel === 'events' && <EventSwitcher current={event} onSwitch={id => { setPanel('none'); onSwitchEvent(id); }} onClose={() => setPanel('none')} />}
+      {panel === 'settings' && <EventSettings event={event} onEvent={onEvent} onTemplate={() => { void onReload().then(() => setTicketRun(run => run + 1)); }} />}
 
       <div className={styles.stats}>
         <div className={styles.statWide}>
@@ -99,14 +107,15 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
         <button type="button" className={styles.secondary} onClick={exportCsv} disabled={!total}>Export CSV</button>
       </div>
 
-      {panel === 'add' && <AddPerson onAdded={attendee => { onUpsert(attendee); setSelected(attendee); setPanel('none'); }} />}
-      {panel === 'import' && <ImportCsv onImported={() => onReload()} />}
+      {panel === 'add' && <AddPerson onAdded={attendee => { onUpsert(attendee); setSelected(attendee); setPanel('none'); setTicketRun(run => run + 1); }} />}
+      {panel === 'import' && <ImportCsv onImported={async () => { await onReload(); setTicketRun(run => run + 1); }} />}
+      <TicketMaker event={event} attendees={attendees} trigger={ticketRun} onUpsert={onUpsert} />
 
       <div className={styles.listTools}>
         <input
           type="search"
           className={styles.search}
-          placeholder="Search name, ID or email"
+          placeholder="Search name, team, ID or email"
           value={query}
           onChange={change => setQuery(change.target.value)}
           aria-label="Search people"
@@ -126,7 +135,7 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
             <button type="button" onClick={() => setSelected(attendee)}>
               <span className={styles.personText}>
                 <b>{attendee.name}</b>
-                <small>{[attendee.studentId, attendee.email].filter(Boolean).join(' · ')}</small>
+                <small>{[attendee.team, attendee.studentId, attendee.email].filter(Boolean).join(' · ')}</small>
               </span>
               <span className={styles.pill} data-present={attendee.checkedInAt ? 'yes' : 'no'}>
                 {attendee.checkedInAt ? formatTime(attendee.checkedInAt) : 'Not yet'}
@@ -215,7 +224,7 @@ function AddPerson({ onAdded }: { onAdded: (attendee: Attendee) => void }) {
     try {
       const result = await api<{ attendee: Attendee }>('attendees', {
         method: 'POST',
-        body: { name: form.get('name'), studentId: form.get('studentId'), email: form.get('email') },
+        body: { name: form.get('name'), studentId: form.get('studentId'), email: form.get('email'), phone: form.get('phone'), team: form.get('team') },
       });
       onAdded(result.attendee);
     } catch (problem) {
@@ -229,8 +238,10 @@ function AddPerson({ onAdded }: { onAdded: (attendee: Attendee) => void }) {
     <form className={styles.card} onSubmit={submit}>
       <h2>Add a person</h2>
       <label><span>Full name</span><input name="name" required maxLength={120} autoComplete="off" /></label>
-      <label><span>Student ID</span><input name="studentId" inputMode="numeric" maxLength={40} autoComplete="off" /></label>
       <label><span>Email</span><input name="email" type="email" maxLength={160} autoComplete="off" autoCapitalize="none" /></label>
+      <label><span>Phone</span><input name="phone" type="tel" maxLength={30} autoComplete="off" /></label>
+      <label><span>Team name</span><input name="team" maxLength={80} autoComplete="off" /></label>
+      <label><span>Student ID (optional)</span><input name="studentId" inputMode="numeric" maxLength={40} autoComplete="off" /></label>
       {error && <p className={styles.errorText} role="alert">{error}</p>}
       <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Adding…' : 'Add and show QR'}</button>
     </form>
@@ -268,7 +279,7 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
   return (
     <div className={styles.card}>
       <h2>Import a CSV</h2>
-      <p className={styles.hint}>Needs a <b>Name</b> column. <b>ID</b> and <b>Email</b> columns are optional. People whose student ID is already on the list are skipped.</p>
+      <p className={styles.hint}>Needs a <b>Name</b> column. Add <b>Email</b>, <b>Phone</b> and <b>Team</b> columns (and <b>ID</b> if you have it). People whose email or student ID is already on this event are skipped. Tickets are drawn automatically after the import.</p>
       <label className={styles.fileButton}>
         <input ref={input} type="file" accept=".csv,text/csv" onChange={choose} disabled={busy} />
         <span>{busy ? 'Importing…' : 'Choose CSV file'}</span>
@@ -339,7 +350,7 @@ function PersonSheet({ attendee, eventName, onClose, onUpsert, onRemove }: {
     await run(async () => {
       const result = await api<{ attendee: Attendee; ticketChanged: boolean }>(`attendees/${attendee.id}`, {
         method: 'PATCH',
-        body: { name: form.get('name'), studentId: form.get('studentId'), email: form.get('email') },
+        body: { name: form.get('name'), studentId: form.get('studentId'), email: form.get('email'), phone: form.get('phone'), team: form.get('team') },
       });
       let person = result.attendee;
       onUpsert(person);
@@ -385,13 +396,15 @@ function PersonSheet({ attendee, eventName, onClose, onUpsert, onRemove }: {
         {editing ? (
           <form className={styles.editForm} onSubmit={save}>
             <label><span>Full name</span><input name="name" defaultValue={attendee.name} required maxLength={120} autoComplete="off" /></label>
+            <label><span>Team name</span><input name="team" defaultValue={attendee.team ?? ''} maxLength={80} autoComplete="off" /></label>
+            <label><span>Phone</span><input name="phone" type="tel" defaultValue={attendee.phone ?? ''} maxLength={30} autoComplete="off" /></label>
             <label><span>Student ID</span><input name="studentId" defaultValue={attendee.studentId ?? ''} inputMode="numeric" maxLength={40} autoComplete="off" /></label>
             <label><span>Email</span><input name="email" type="email" defaultValue={attendee.email ?? ''} maxLength={160} autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
             <label className={styles.checkRow}>
               <input type="checkbox" name="sendAgain" defaultChecked />
               <span>Email the ticket to these details</span>
             </label>
-            <p className={styles.hint}>A new name or ID also rebuilds their banner ticket. Their QR code stays the same.</p>
+            <p className={styles.hint}>A new name, team or ID also rebuilds their banner ticket. Their QR code stays the same.</p>
             {error && <p className={styles.errorText} role="alert">{error}</p>}
             <div className={styles.row}>
               <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -401,6 +414,8 @@ function PersonSheet({ attendee, eventName, onClose, onUpsert, onRemove }: {
         ) : (
           <>
             <dl className={styles.details}>
+              <div><dt>Team</dt><dd>{attendee.team || 'None'}</dd></div>
+              <div><dt>Phone</dt><dd>{attendee.phone || 'None'}</dd></div>
               <div><dt>Student ID</dt><dd>{attendee.studentId || 'None'}</dd></div>
               <div><dt>Email</dt><dd>{attendee.email || 'None'}</dd></div>
               <div><dt>Ticket email</dt><dd>{mailText}</dd></div>
@@ -442,6 +457,252 @@ function PersonSheet({ attendee, eventName, onClose, onUpsert, onRemove }: {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const DEFAULT_SUBJECT = 'Your ticket for {event}';
+const DEFAULT_BODY = `Dear {name},
+
+You are registered for {event}.
+
+Team: {team}
+Date: {date}
+Time: {time}
+Venue: {venue}
+
+Your entry ticket is attached to this email. Please bring it, on your phone or printed, and show the QR code at the entrance.
+
+Warm regards,
+NSU MIBC`;
+
+function EventSwitcher({ current, onSwitch, onClose }: { current: EventInfo; onSwitch: (id: number) => void; onClose: () => void }) {
+  const [events, setEvents] = useState<EventSummary[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try { setEvents((await api<{ events: EventSummary[] }>('events')).events); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not load events'); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault();
+    const form = new FormData(formEvent.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ event: EventInfo }>('events', {
+        method: 'POST',
+        body: {
+          name: form.get('name'), eventDate: form.get('eventDate'), eventTime: form.get('eventTime'), venue: form.get('venue'),
+          copyFrom: form.get('copy') === 'on' ? current.id : null,
+        },
+      });
+      onSwitch(result.event.id);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not create the event');
+      setBusy(false);
+    }
+  }
+
+  async function remove(event: EventSummary) {
+    if (!window.confirm(`Delete the empty event "${event.name}"?`)) return;
+    try { await api(`events/${event.id}`, { method: 'DELETE' }); await load(); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not delete'); }
+  }
+
+  return (
+    <div className={styles.card}>
+      <h2>Events</h2>
+      <ul className={styles.eventList}>
+        {(events ?? []).map(event => (
+          <li key={event.id}>
+            <button type="button" aria-current={event.id === current.id ? 'true' : undefined} onClick={() => (event.id === current.id ? onClose() : onSwitch(event.id))}>
+              <span className={styles.personText}>
+                <b>{event.name}</b>
+                <small>{[event.eventDate, event.venue].filter(Boolean).join(' · ') || 'No date yet'} · {event.present}/{event.total} attended</small>
+              </span>
+              {event.id === current.id && <span className={styles.pill} data-present="yes">Open</span>}
+            </button>
+            {event.id !== 1 && event.total === 0 && event.id !== current.id && (
+              <button type="button" className={styles.linkButton} onClick={() => remove(event)}>Delete</button>
+            )}
+          </li>
+        ))}
+        {!events && !error && <li className={styles.empty}>Loading…</li>}
+      </ul>
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {!creating ? (
+        <button type="button" className={styles.primary} onClick={() => setCreating(true)}>New event</button>
+      ) : (
+        <form className={styles.editForm} onSubmit={create}>
+          <label><span>Event name</span><input name="name" required maxLength={120} autoFocus autoComplete="off" /></label>
+          <label><span>Date</span><input name="eventDate" maxLength={60} placeholder="12th December, 2026" autoComplete="off" /></label>
+          <label><span>Time</span><input name="eventTime" maxLength={40} placeholder="6PM" autoComplete="off" /></label>
+          <label><span>Venue</span><input name="venue" maxLength={120} autoComplete="off" /></label>
+          <label className={styles.checkRow}>
+            <input type="checkbox" name="copy" defaultChecked />
+            <span>Copy the email text and banner design from {current.name}</span>
+          </label>
+          <div className={styles.row}>
+            <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Creating…' : 'Create and open'}</button>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => setCreating(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function EventSettings({ event, onEvent, onTemplate }: { event: EventInfo; onEvent: (event: EventInfo) => void; onTemplate: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function save(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault();
+    const form = new FormData(formEvent.currentTarget);
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const result = await api<{ event: EventInfo }>('event', {
+        method: 'PATCH',
+        body: {
+          name: form.get('name'), eventDate: form.get('eventDate'), eventTime: form.get('eventTime'), venue: form.get('venue'),
+          emailSubject: form.get('emailSubject'), emailBody: form.get('emailBody'),
+        },
+      });
+      onEvent(result.event);
+      setMessage('Saved. Emails not yet sent will use the new text.');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadTemplate(change: ChangeEvent<HTMLInputElement>) {
+    const file = change.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const response = await fetch('/api/tm/ticket-template', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { ...eventHeaders(), 'content-type': file.type || 'application/octet-stream' },
+        body: file,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not upload the design');
+      forgetTemplate();
+      onEvent(data.event as EventInfo);
+      onTemplate();
+      setMessage('Banner design saved. Tickets are being redrawn with it.');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not upload the design');
+    } finally {
+      setBusy(false);
+      change.target.value = '';
+    }
+  }
+
+  return (
+    <form className={styles.card} onSubmit={save} key={event.updatedAt}>
+      <h2>Event settings</h2>
+      <label><span>Event name</span><input name="name" defaultValue={event.name} maxLength={120} required autoComplete="off" /></label>
+      <label><span>Date</span><input name="eventDate" defaultValue={event.eventDate} maxLength={60} placeholder="12th December, 2026" autoComplete="off" /></label>
+      <label><span>Time</span><input name="eventTime" defaultValue={event.eventTime} maxLength={40} placeholder="6PM" autoComplete="off" /></label>
+      <label><span>Venue</span><input name="venue" defaultValue={event.venue} maxLength={120} autoComplete="off" /></label>
+
+      <h2>Ticket email</h2>
+      {!event.emailBody && <p className={styles.hint}>This event still sends the original orientation email. Write new text below to replace it.</p>}
+      <label><span>Subject</span><input name="emailSubject" defaultValue={event.emailBody ? event.emailSubject ?? DEFAULT_SUBJECT : ''} maxLength={200} autoComplete="off" /></label>
+      <label><span>Message</span><textarea name="emailBody" defaultValue={event.emailBody ?? ''} rows={12} maxLength={8000} placeholder={DEFAULT_BODY} /></label>
+      <p className={styles.hint}>
+        Fill in each person with <code>{'{name}'}</code> <code>{'{team}'}</code> <code>{'{event}'}</code> <code>{'{date}'}</code> <code>{'{time}'}</code> <code>{'{venue}'}</code>.
+        A line whose value is empty, such as Team for someone with no team, is left out. Leave a blank line between paragraphs. The ticket image is attached automatically.
+      </p>
+      <div className={styles.row}>
+        <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+      </div>
+
+      <h2>Banner design</h2>
+      <p className={styles.hint}>
+        {event.hasTemplate ? 'A banner design is saved for this event.' : 'No banner design yet.'} Upload a PNG, JPG or WebP with one plain white square.
+        The QR code goes in the square, the name above it and the team and ID below it.
+      </p>
+      <label className={styles.fileButton}>
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadTemplate} disabled={busy} />
+        <span>{event.hasTemplate ? 'Replace banner design' : 'Upload banner design'}</span>
+      </label>
+      {message && <p className={styles.success} role="status">{message}</p>}
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+    </form>
+  );
+}
+
+// Draws the banner ticket for everyone who needs one. Runs by itself after an
+// import or an added person, and the button covers anything left over.
+function TicketMaker({ event, attendees, trigger, onUpsert }: { event: EventInfo; attendees: Attendee[]; trigger: number; onUpsert: (attendee: Attendee) => void }) {
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const running = useRef(false);
+  const latest = useRef(attendees);
+  latest.current = attendees;
+  const missing = attendees.filter(person => !person.ticketReady);
+
+  const run = useCallback(async () => {
+    if (running.current) return;
+    const todo = latest.current.filter(person => !person.ticketReady);
+    if (!todo.length) return;
+    running.current = true;
+    setProblems([]);
+    setProgress({ done: 0, total: todo.length });
+    try {
+      const failures = await generateTickets(todo, (done, total, saved) => {
+        setProgress({ done, total });
+        onUpsert(saved);
+      });
+      setProblems(failures.slice(0, 5));
+    } finally {
+      running.current = false;
+      setProgress(null);
+    }
+  }, [onUpsert]);
+
+  useEffect(() => {
+    if (trigger > 0 && event.hasTemplate) void run();
+  }, [trigger, event.hasTemplate, run]);
+
+  if (!attendees.length) return null;
+  if (!missing.length && !progress && !problems.length) {
+    return <p className={styles.hint}>All {attendees.length} tickets are ready. Open the Mail tab to send them.</p>;
+  }
+  return (
+    <div className={styles.card}>
+      <h2>Tickets</h2>
+      {progress ? (
+        <>
+          <p className={styles.hint}>Drawing tickets: {progress.done} of {progress.total}. Keep this page open.</p>
+          <div className={styles.meter} role="progressbar" aria-valuenow={progress.done} aria-valuemin={0} aria-valuemax={progress.total}>
+            <span style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+          </div>
+        </>
+      ) : !event.hasTemplate ? (
+        <p className={styles.hint}>{missing.length} {missing.length === 1 ? 'person needs' : 'people need'} a ticket. Upload the banner design in Event settings and they are drawn automatically.</p>
+      ) : (
+        <>
+          {missing.length > 0 && <p className={styles.hint}>{missing.length} {missing.length === 1 ? 'person has' : 'people have'} no ticket yet.</p>}
+          {missing.length > 0 && <button type="button" className={styles.primary} onClick={() => void run()}>Generate {missing.length} {missing.length === 1 ? 'ticket' : 'tickets'}</button>}
+        </>
+      )}
+      {problems.map(problem => <p key={problem} className={styles.errorText} role="alert">{problem}</p>)}
     </div>
   );
 }

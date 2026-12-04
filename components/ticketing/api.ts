@@ -4,6 +4,8 @@ export type Attendee = {
   name: string;
   studentId: string | null;
   email: string | null;
+  phone: string | null;
+  team: string | null;
   source: string;
   createdAt: number;
   checkedInAt: number | null;
@@ -13,7 +15,36 @@ export type Attendee = {
   ticketReady?: boolean;
 };
 
-export type EventInfo = { id: number; name: string; updatedAt: number };
+export type EventInfo = {
+  id: number;
+  name: string;
+  updatedAt: number;
+  eventDate: string;
+  eventTime: string;
+  venue: string;
+  emailSubject: string | null;
+  emailBody: string | null;
+  hasTemplate: boolean;
+};
+
+export type EventSummary = EventInfo & { total: number; present: number };
+
+// The event this desk is working on. Every request carries it, so a phone can
+// switch events without a separate login. Event 1 is the original Orientation.
+const EVENT_KEY = 'mibc-tm-event';
+let activeEvent = 1;
+try { activeEvent = Number(localStorage.getItem(EVENT_KEY)) || 1; } catch { /* storage is optional */ }
+
+export function getActiveEvent() { return activeEvent; }
+
+export function setActiveEvent(id: number) {
+  activeEvent = id;
+  try { localStorage.setItem(EVENT_KEY, String(id)); } catch { /* storage is optional */ }
+}
+
+export function eventHeaders(): Record<string, string> {
+  return { 'x-event-id': String(activeEvent) };
+}
 
 export type SupportSummary = { waiting: number; unread: number };
 
@@ -41,7 +72,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: init.body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: init.body === undefined ? eventHeaders() : { ...eventHeaders(), 'content-type': 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {

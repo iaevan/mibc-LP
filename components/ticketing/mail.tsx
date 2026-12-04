@@ -247,7 +247,7 @@ export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnaut
         <p className={styles.mailAlert} role="alert">The email sender is not connected yet. Set the MAIL_RUNNER_TOKEN secret on the Worker and on GitHub, then reload.</p>
       )}
       {summary.noTicket > 0 && (
-        <p className={styles.mailAlert} role="alert">{summary.noTicket} people have no ticket image yet. Run <code>npm run tickets -- render --remote</code> and <code>npm run tickets -- upload --remote</code>.</p>
+        <p className={styles.mailAlert} role="alert">{summary.noTicket} people have no ticket image yet. Open the Event tab: tickets are drawn there once the banner design is uploaded.</p>
       )}
       {campaign.lastError && (
         <div className={styles.mailProblem} role="alert">

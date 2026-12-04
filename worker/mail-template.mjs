@@ -12,7 +12,65 @@ export function ticketFileName(name) {
   return `MIBC-Orientation-Ticket-${safe}.jpg`;
 }
 
-export function renderEmail(name) {
+export const DEFAULT_SUBJECT = 'Your ticket for {event}';
+export const DEFAULT_BODY = `Dear {name},
+
+You are registered for {event}.
+
+Team: {team}
+Date: {date}
+Time: {time}
+Venue: {venue}
+
+Your entry ticket is attached to this email. Please bring it, on your phone or printed, and show the QR code at the entrance.
+
+Warm regards,
+NSU MIBC`;
+
+// Fills {name}, {team}, {event}, {date}, {time} and {venue}. A line whose
+// placeholder has no value is dropped, so an event without a team has no blank "Team:" line.
+function fill(text, values) {
+  return String(text).split('\n')
+    .filter(line => ![...line.matchAll(/\{(\w+)\}/g)].some(match => match[1] in values && !values[match[1]]))
+    .map(line => line.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all)))
+    .join('\n');
+}
+
+function linkify(text) {
+  return escapeHtml(text).replace(/https?:\/\/[^\s<]+/g, url => `<a href="${url}" style="color:#b0182a;">${url}</a>`);
+}
+
+export function ticketFileNameFor(person, event) {
+  if (!event.emailBody) return ticketFileName(person.name);
+  const slug = value => String(value).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+  return `${slug(event.name) || 'Event'}-Ticket-${slug(person.name) || 'Ticket'}.jpg`;
+}
+
+// Events with their own email text use it; event 1 (no text stored) keeps the original orientation email.
+export function renderEmail(person, event) {
+  if (!event.emailBody) return renderLegacy(person.name);
+  const values = {
+    name: person.name,
+    team: person.team || '',
+    event: event.name,
+    date: event.eventDate || '',
+    time: event.eventTime || '',
+    venue: event.venue || '',
+  };
+  const subject = fill(event.emailSubject || DEFAULT_SUBJECT, values).replace(/\s+/g, ' ').trim();
+  const text = fill(event.emailBody, values);
+  const p = 'margin:0 0 16px;';
+  const paragraphs = text.split(/\n{2,}/).map(block => `<p style="${p}">${linkify(block).replace(/\n/g, '<br>')}</p>`).join('\n');
+  const html = `<!doctype html>
+<html><body style="margin:0;padding:0;background:#ffffff;">
+<div style="max-width:600px;margin:0 auto;padding:24px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1f1f1f;">
+${paragraphs}
+</div>
+</body></html>`;
+  return { subject, text: `${text}\n`, html };
+}
+
+function renderLegacy(name) {
   const text = `Dear ${name},
 
 Congratulations on becoming a General Member of North South University's Marketing & International Business Club, NSU MIBC! We're thrilled to have you on board. As you step into this new role, we're excited to have you join us and look forward to seeing the ideas, perspectives, and contributions you'll bring to the club.

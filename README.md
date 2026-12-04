@@ -102,6 +102,17 @@ npm run tickets -- render --remote                             # make banner tic
 
 Leave out `--remote` to use the local development database with `npm run build` and `npm run cloudflare:dev`. The render command finds the white square on `tickets/template.png` (or `.jpg`/`.webp`), puts the QR inside it, the person's name above it and their student ID below it. `tickets/output/tickets.csv` maps each ticket file to its person and code for sending. People added from the dashboard get a plain QR pass from their detail sheet, or run the render command again to make their banner ticket. Importing the same CSV again skips student IDs that are already registered.
 
+### Running more events
+
+The desk is reusable. Press **Switch or new event** on the Event tab to open another event or create one. Every event has its own list, scan history, email queue, email wording and banner design, and scanning always checks the active event, so a ticket from another event shows as not registered. A new event can copy the email text and banner from the one you have open. The first event (Orientation) keeps its original email until you write new text for it.
+
+1. **Event settings**: set the name, date, time and venue, write the email subject and message (use `{name}`, `{team}`, `{event}`, `{date}`, `{time}`, `{venue}`; a line with an empty value is left out), and upload the banner design (a PNG, JPG or WebP with one plain white square for the QR code).
+2. **Import CSV** with Name, Email, Phone and Team columns (ID is optional), or add people one at a time. People whose email or student ID is already on the event are skipped.
+3. Tickets are drawn in the browser straight after an import or when the design changes, and stored for sending. **Generate tickets** covers any left over.
+4. **Mail tab**: Send to everyone, then press Run workflow on GitHub as described below.
+
+The browser sends the active event in the `x-event-id` header. `worker/ticketing-schema.mjs` adds the event settings, phone and team columns and a mail queue per event (`mail_campaigns`) the first time the Worker runs, so no migration command is needed. The local `npm run tickets` commands still work on event 1 only.
+
 ### Ticket emails
 
 The **Mail** tab sends each person the orientation invitation with their banner ticket attached, from `info@nsumibc.online` through Hostinger SMTP, at most one email per minute so the domain is not flagged for bulk sending. A list of 140 takes about 140 minutes. Test users always go first. The tab shows a progress bar, the time left, and every person's status, and it can pause, resume, retry failed emails, send the test emails again, and delete all test data.

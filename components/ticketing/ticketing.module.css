@@ -416,3 +416,13 @@
 .supportComposer textarea { width: 100%; min-height: 72px; max-height: 40dvh; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
 .supportComposer textarea:focus { border-color: #c05a68; outline: none; box-shadow: 0 0 0 3px rgba(224, 48, 63, .25); }
 @media (min-width: 640px) { .supportComposer { grid-template-columns: 1fr auto; align-items: end; } .supportComposer .errorText { grid-column: 1 / -1; } }
+
+/* Multi-event: settings form and event list. */
+.app label > textarea { width: 100%; min-height: 220px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.app label > textarea:focus { border-color: #c05a68; outline: none; box-shadow: 0 0 0 3px rgba(224, 48, 63, .25); }
+.card h2 + h2, .card p + h2, .card label + h2 { margin-top: 8px; }
+.eventList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.eventList li { display: flex; align-items: center; gap: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
+.eventList li > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: 0; background: none; text-align: left; color: inherit; }
+.eventList li > button[aria-current='true'] { box-shadow: inset 3px 0 0 var(--accent); }
+.eventList li > .linkButton { padding-right: 14px; }

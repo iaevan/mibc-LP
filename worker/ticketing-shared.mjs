@@ -93,9 +93,11 @@ export function cleanAttendee(input) {
   const name = String(input?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const studentId = String(input?.studentId ?? '').replace(/\s+/g, '').slice(0, 40) || null;
   const email = String(input?.email ?? '').trim().toLowerCase().slice(0, 160) || null;
+  const phone = String(input?.phone ?? '').replace(/[^0-9+\-() ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30) || null;
+  const team = String(input?.team ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
   if (!name) return { error: 'Name is required' };
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: `Email looks wrong for ${name}` };
-  return { attendee: { name, studentId, email } };
+  return { attendee: { name, studentId, email, phone, team } };
 }
 
 // Finds Name, ID and Email columns by header, in any order. Serial number
@@ -107,6 +109,8 @@ export function attendeesFromCsv(text) {
   const nameColumn = labels.findIndex(label => ['name', 'fullname', 'studentname', 'attendeename'].includes(label));
   const idColumn = labels.findIndex(label => ['id', 'studentid', 'nsuid', 'idno', 'idnumber'].includes(label));
   const emailColumn = labels.findIndex(label => label.includes('mail'));
+  const phoneColumn = labels.findIndex(label => ['phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber', 'whatsapp', 'cell'].includes(label));
+  const teamColumn = labels.findIndex(label => ['team', 'teamname', 'group', 'groupname'].includes(label));
   if (nameColumn < 0) return { attendees: [], invalid: [], error: 'Add a Name column header to the CSV' };
   const attendees = [];
   const invalid = [];
@@ -115,6 +119,8 @@ export function attendeesFromCsv(text) {
       name: cells[nameColumn],
       studentId: idColumn >= 0 ? cells[idColumn] : '',
       email: emailColumn >= 0 ? cells[emailColumn] : '',
+      phone: phoneColumn >= 0 ? cells[phoneColumn] : '',
+      team: teamColumn >= 0 ? cells[teamColumn] : '',
     });
     if (result.error) invalid.push({ line: index + 2, reason: result.error });
     else attendees.push(result.attendee);

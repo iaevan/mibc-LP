@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError, formatTime, normalizeToken, type Attendee, type Bootstrap, type CheckInResult, type EventInfo, type SupportSummary } from './api';
+import { api, ApiError, formatTime, getActiveEvent, normalizeToken, setActiveEvent, type Attendee, type Bootstrap, type CheckInResult, type EventInfo, type SupportSummary } from './api';
 import { Dashboard } from './dashboard';
 import { MailPanel } from './mail';
 import { SupportPanel } from './support';
@@ -11,7 +11,7 @@ import styles from './ticketing.module.css';
 
 type Status = CheckInResult['result'] | 'checking' | 'invalid';
 type Overlay = { key: number; token: string; status: Status; attendee: Attendee | null; previous: number | null; by: string | null };
-type Pending = { token: string; scannedAt: number };
+type Pending = { token: string; scannedAt: number; eventId?: number };
 
 const OVERLAY_MS = 5000;
 const REPEAT_MS = 2500; // How long a code must be out of view before it counts again.
@@ -82,10 +82,19 @@ export function TicketApp() {
       setPhase('ready');
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) signedOut();
+      else if (error instanceof ApiError && error.status === 404 && getActiveEvent() !== 1) { setActiveEvent(1); void load(); }
       else if (error instanceof ApiError && error.status === 0) setOffline(true);
       else setPhase(current => (current === 'loading' ? 'login' : current));
     }
   }, [signedOut]);
+
+  const switchEvent = useCallback((id: number) => {
+    setActiveEvent(id);
+    setAttendees([]);
+    setOverlay(null);
+    setPhase('loading');
+    void load();
+  }, [load]);
 
   const showOverlay = useCallback((next: Omit<Overlay, 'key'>) => {
     overlayKey.current += 1;
@@ -124,8 +133,9 @@ export function TicketApp() {
       while (queue.current.length) {
         const item = queue.current[0];
         try {
-          const response = await api<CheckInResult>('checkin', { method: 'POST', body: item });
-          applyResult(item.token, response);
+          const response = await api<CheckInResult>('checkin', { method: 'POST', body: { ...item, eventId: item.eventId ?? 1 } });
+          // A scan made for another event is recorded there, not shown on this list.
+          if ((item.eventId ?? 1) === getActiveEvent()) applyResult(item.token, response);
           setOffline(false);
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) { signedOut(); break; }
@@ -185,7 +195,7 @@ export function TicketApp() {
     } else {
       showOverlay({ token, status: 'checking', attendee: null, previous: null, by: null });
     }
-    queue.current.push({ token, scannedAt: now });
+    queue.current.push({ token, scannedAt: now, eventId: getActiveEvent() });
     saveQueue(queue.current);
     setPendingCount(queue.current.length);
     void flush();
@@ -236,6 +246,7 @@ export function TicketApp() {
               onRemove={remove}
               onReload={load}
               onLogout={logout}
+              onSwitchEvent={switchEvent}
             />
           </section>
         )}
@@ -296,6 +307,7 @@ function ScanCard({ overlay, onClose }: { overlay: Overlay; onClose: () => void 
         <>
           <p className={styles.scanName}>{attendee.name}</p>
           <dl className={styles.scanMeta}>
+            {attendee.team && <div><dt>Team</dt><dd>{attendee.team}</dd></div>}
             {attendee.studentId && <div><dt>ID</dt><dd>{attendee.studentId}</dd></div>}
             {attendee.email && <div><dt>Email</dt><dd>{attendee.email}</dd></div>}
           </dl>
