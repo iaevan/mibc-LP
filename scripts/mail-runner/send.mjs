@@ -65,6 +65,10 @@ const transport = nodemailer.createTransport({
   port,
   secure: port === 465,
   auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD },
+  // One connection that stays open, so the mailbox sees one login instead of a new one for every email.
+  pool: true,
+  maxConnections: 1,
+  maxMessages: 100,
   connectionTimeout: 20_000,
   greetingTimeout: 20_000,
   socketTimeout: 60_000,
@@ -87,6 +91,18 @@ async function claimNext() {
   throw new Error('The Worker kept sending incomplete claim replies');
 }
 
+function deliver(job) {
+  return transport.sendMail({
+    from: { name: fromName, address: env.SMTP_USER },
+    replyTo: { name: fromName, address: env.SMTP_USER },
+    to: { name: job.to.name, address: job.to.email },
+    subject: job.subject,
+    text: job.text,
+    html: job.html,
+    attachments: [{ filename: job.attachment.filename, contentType: job.attachment.contentType, content: job.attachment.base64, encoding: 'base64' }],
+  });
+}
+
 while (Date.now() < deadline) {
   const job = await claimNext();
   if (job.stop) { console.log(`Queue is ${job.state}. Stopping.`); break; }
@@ -94,15 +110,14 @@ while (Date.now() < deadline) {
 
   let result;
   try {
-    await transport.sendMail({
-      from: { name: fromName, address: env.SMTP_USER },
-      replyTo: { name: fromName, address: env.SMTP_USER },
-      to: { name: job.to.name, address: job.to.email },
-      subject: job.subject,
-      text: job.text,
-      html: job.html,
-      attachments: [{ filename: job.attachment.filename, contentType: job.attachment.contentType, content: job.attachment.base64, encoding: 'base64' }],
-    });
+    // A dropped connection is retried once after a short rest before the queue is paused.
+    for (let attempt = 1; ; attempt += 1) {
+      try { await deliver(job); break; } catch (error) {
+        if (attempt >= 2 || !['ECONNECTION', 'ECONNRESET', 'ESOCKET', 'ETIMEDOUT'].includes(error.code)) throw error;
+        console.warn(`Row ${job.id}: connection dropped (${error.code}), retrying in 20 seconds`);
+        await sleep(20_000);
+      }
+    }
     sent += 1;
     result = { id: job.id, ok: true };
     console.log(`Row ${job.id}: sent (${sent} this run)`);
