@@ -206,7 +206,8 @@ export function TicketApp() {
     signedOut();
   }, [signedOut]);
 
-  const present = useMemo(() => attendees.filter(attendee => attendee.checkedInAt).length, [attendees]);
+  const counted = useMemo(() => attendees.filter(attendee => attendee.source !== 'test'), [attendees]);
+  const present = useMemo(() => counted.filter(attendee => attendee.checkedInAt).length, [counted]);
 
   if (phase === 'loading') return <div className={styles.app}><div className={styles.splash}>Loading…</div></div>;
   if (phase === 'login') return <Login onDone={() => { setPhase('loading'); void load(); }} />;
@@ -218,8 +219,8 @@ export function TicketApp() {
           <span className={styles.kicker}>Ticket desk</span>
           <strong>{event?.name}</strong>
         </div>
-        <div className={styles.topCount} aria-label={`${present} of ${attendees.length} checked in`}>
-          <b>{present}</b><span>/{attendees.length}</span>
+        <div className={styles.topCount} aria-label={`${present} of ${counted.length} checked in`}>
+          <b>{present}</b><span>/{counted.length}</span>
         </div>
       </header>
 
@@ -247,12 +248,13 @@ export function TicketApp() {
               onReload={load}
               onLogout={logout}
               onSwitchEvent={switchEvent}
+              onOpenMail={() => setTab('mail')}
             />
           </section>
         )}
         {tab === 'mail' && (
           <section className={`${styles.panel} ${styles.scroll}`}>
-            <MailPanel active={tab === 'mail'} onUnauthorized={signedOut} />
+            <MailPanel active={tab === 'mail'} eventName={event?.name ?? ''} onUnauthorized={signedOut} />
           </section>
         )}
         {tab === 'support' && (

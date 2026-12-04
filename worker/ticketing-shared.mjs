@@ -123,7 +123,8 @@ export function attendeesFromCsv(text) {
       team: teamColumn >= 0 ? cells[teamColumn] : '',
     });
     if (result.error) invalid.push({ line: index + 2, reason: result.error });
-    else attendees.push(result.attendee);
+    else attendees.push({ ...result.attendee, line: index + 2 });
   });
-  return { attendees, invalid };
+  const columns = { name: true, email: emailColumn >= 0, phone: phoneColumn >= 0, team: teamColumn >= 0, studentId: idColumn >= 0 };
+  return { attendees, invalid, columns };
 }

@@ -95,6 +95,9 @@ async function start(request, env, ev, username) {
   const missing = await env.DB.prepare(`SELECT COUNT(*) AS count FROM attendees WHERE event_id = ? AND email IS NOT NULL
     AND mail_status = 'pending' AND ticket_ready_at IS NULL AND ${scopeFilter}`).bind(ev, scope).first();
   if (missing?.count) throw new MailError(409, `${missing.count} people in the queue have no ticket image yet. Generate tickets first.`);
+  const waiting = await env.DB.prepare(`SELECT COUNT(*) AS count FROM attendees WHERE event_id = ? AND email IS NOT NULL
+    AND mail_status = 'pending' AND ${scopeFilter}`).bind(ev, scope).first();
+  if (!waiting?.count) throw new MailError(409, scope === 'test' ? 'No test email is waiting. Use Send me a test email in the Event tab.' : 'No one with an email address is waiting to be sent.');
   await setCampaign(env, ev, { state: 'running', scope, failures_in_row: 0, last_error: null }, username).run();
   return status(env, ev);
 }

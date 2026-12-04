@@ -52,6 +52,18 @@ export type Bootstrap = { username: string; event: EventInfo; attendees: Attende
 
 export type CheckInResult = { result: 'checked_in' | 'already' | 'not_found'; attendee: Attendee | null };
 
+export type ImportPreview = {
+  total: number;
+  ready: number;
+  noEmail: number;
+  columns: { name: boolean; email: boolean; phone: boolean; team: boolean; studentId: boolean };
+  skipped: { line: number | null; name: string; reason: string }[];
+  skippedCount: number;
+  invalid: { line: number; reason: string }[];
+  invalidCount: number;
+  sample: { name: string; email: string | null; phone: string | null; team: string | null }[];
+};
+
 export type ImportResult = { added: Attendee[]; duplicates: number; invalid: { line: number; reason: string }[] };
 
 export class ApiError extends Error {

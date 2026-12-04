@@ -300,10 +300,11 @@ async function importAttendees(request, env, ev) {
   const body = await readJson(request);
   let attendees = [];
   let invalid = [];
+  let columns = null;
   if (typeof body.csv === 'string') {
     const parsed = attendeesFromCsv(body.csv);
     if (parsed.error) throw new HttpError(400, parsed.error);
-    ({ attendees, invalid } = parsed);
+    ({ attendees, invalid, columns } = parsed);
   } else if (Array.isArray(body.rows)) {
     body.rows.forEach((row, index) => {
       const { attendee, error } = cleanAttendee(row);
@@ -314,18 +315,51 @@ async function importAttendees(request, env, ev) {
   if (attendees.length > 20000) throw new HttpError(413, 'Import at most 20,000 people at a time');
 
   // Drop repeated student IDs or email addresses, inside the file and against people already on this event.
-  const known = await env.DB.prepare('SELECT email FROM attendees WHERE event_id = ? AND email IS NOT NULL').bind(ev).all();
-  const seenEmails = new Set(known.results.map(row => row.email));
-  const seen = new Set();
+  const known = await env.DB.prepare('SELECT email, student_id FROM attendees WHERE event_id = ?').bind(ev).all();
+  const seenEmails = new Set(known.results.map(row => row.email).filter(Boolean));
+  const seen = new Set(known.results.map(row => row.student_id).filter(Boolean));
+  const skipped = [];
   const unique = attendees.filter(attendee => {
-    if (attendee.email && seenEmails.has(attendee.email)) return false;
-    if (attendee.studentId && seen.has(attendee.studentId)) return false;
+    const skip = reason => { skipped.push({ line: attendee.line ?? null, name: attendee.name, reason }); return false; };
+    if (attendee.email && seenEmails.has(attendee.email)) return skip('This email is already on the event');
+    if (attendee.studentId && seen.has(attendee.studentId)) return skip('This student ID is already on the event');
     if (attendee.studentId) seen.add(attendee.studentId);
     if (attendee.email) seenEmails.add(attendee.email);
     return true;
   });
+  if (body.dryRun) {
+    return json({
+      preview: {
+        total: attendees.length + invalid.length,
+        ready: unique.length,
+        noEmail: unique.filter(attendee => !attendee.email).length,
+        columns,
+        skipped: skipped.slice(0, 50),
+        skippedCount: skipped.length,
+        invalid: invalid.slice(0, 50),
+        invalidCount: invalid.length,
+        sample: unique.slice(0, 3).map(({ name, email, phone, team }) => ({ name, email, phone, team })),
+      },
+    });
+  }
   const added = await insertAttendees(env, ev, unique, body.source === 'sheet' ? 'sheet' : 'csv');
   return json({ added, duplicates: attendees.length - added.length, invalid });
+}
+
+// A throwaway person on this event who receives a real ticket email, so an organizer
+// can see exactly what participants will get. Reused (and re-queued) for the same address.
+async function testPerson(request, env, ev) {
+  const body = await readJson(request);
+  const email = String(body.email ?? '').trim().toLowerCase().slice(0, 160);
+  if (!/^[^s@]+@[^s@]+.[^s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
+  const campaign = await env.DB.prepare('SELECT state FROM mail_campaigns WHERE event_id = ?').bind(ev).first();
+  if (campaign?.state === 'running') throw new HttpError(409, 'Sending is running right now. Pause it in the Mail tab first.');
+  const existing = await env.DB.prepare(`UPDATE attendees SET mail_status = 'pending', mail_error = NULL, mail_sent_at = NULL, mail_claim = NULL
+    WHERE event_id = ? AND source = 'test' AND email = ? AND mail_status != 'sending' RETURNING ${ATTENDEE_COLUMNS}`).bind(ev, email).first();
+  if (existing) return json({ attendee: toAttendee(existing) });
+  const [added] = await insertAttendees(env, ev, [{ name: 'Test Person', studentId: null, email, phone: null, team: 'Test Team' }], 'test');
+  if (!added) throw new HttpError(409, 'Could not create the test ticket. Try again.');
+  return json({ attendee: added }, 201);
 }
 
 async function setAttendance(request, env, ev, id, username) {
@@ -448,6 +482,7 @@ async function route(request, env, ctx) {
   if (path === 'event' && method === 'PATCH') return updateEvent(request, env, ev);
   if (path === 'attendees' && method === 'POST') return addAttendee(request, env, ev);
   if (path === 'attendees/import' && method === 'POST') return importAttendees(request, env, ev);
+  if (path === 'test-person' && method === 'POST') return testPerson(request, env, ev);
   if (path.startsWith('mail/')) {
     const response = await handleMailApi(request, env, path, username, ev);
     if (response) return response;

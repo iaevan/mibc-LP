@@ -67,7 +67,9 @@ function duration(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnauthorized: () => void }) {
+const RUN_URL = 'https://github.com/iaevan/mibc-LP/actions/workflows/mail-sender.yml';
+
+export function MailPanel({ active, eventName, onUnauthorized }: { active: boolean; eventName: string; onUnauthorized: () => void }) {
   const [data, setData] = useState<MailData | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -216,7 +218,7 @@ export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnaut
   } else if (running) {
     liveMode = 'starting';
     liveTitle = senderOnline ? 'Sending the next email' : 'Waiting for the sender to start';
-    liveText = senderOnline ? 'Any second now.' : 'If nothing happens within 2 minutes, open GitHub, Actions, Mail sender, and press Run workflow.';
+    liveText = senderOnline ? 'Any second now.' : 'Follow the orange box below: the sender needs one click on GitHub.';
   } else if (campaign.state === 'done') {
     liveMode = 'done';
     liveTitle = campaign.scope === 'test' ? 'Test emails finished' : 'All emails sent';
@@ -240,7 +242,7 @@ export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnaut
       <div className={styles.eventName}>
         <span className={styles.kicker}>Ticket emails</span>
         <h1>Mail queue</h1>
-        <p className={styles.hint}>From {data.from ?? 'the club mailbox'}. One email per minute, test users first.</p>
+        <p className={styles.hint}><b>{eventName}</b>. From {data.from ?? 'the club mailbox'}. One email per minute, test users first.</p>
       </div>
 
       {!data.runnerReady && (
@@ -307,8 +309,16 @@ export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnaut
             </dd>
           </div>
         </dl>
-        {running && !senderOnline && serverNow - campaign.updatedAt > 2 * 60_000 && (
-          <p className={styles.liveWarn}>The sender is not running. GitHub's 10 minute schedule is often late, so start it by hand: open the repository on GitHub, then Actions, Mail sender, Run workflow. One run sends the whole list.</p>
+        {running && !senderOnline && (
+          <div className={styles.liveWarn} role="alert">
+            <b>One more step: start the sender.</b>
+            <ol>
+              <li>Tap the button below to open GitHub.</li>
+              <li>Press the grey <b>Run workflow</b> button, then the green <b>Run workflow</b> inside the box.</li>
+              <li>Come back here. This card turns green when the sender is online.</li>
+            </ol>
+            <a className={styles.primary} href={RUN_URL} target="_blank" rel="noreferrer">Open GitHub and press Run workflow</a>
+          </div>
         )}
       </section>
 
@@ -324,10 +334,10 @@ export function MailPanel({ active, onUnauthorized }: { active: boolean; onUnaut
           <button type="button" className={styles.secondary} disabled={busy} onClick={() => act('mail/pause', {}, () => 'Paused. The email being sent right now still finishes.')}>Pause sending</button>
         ) : (
           <>
-            <button type="button" className={styles.secondary} disabled={busy || !summary.testWaiting} onClick={() => act('mail/start', { scope: 'test' }, () => 'Test emails are queued. The sender picks them up within about 10 minutes.')}>
+            <button type="button" className={styles.secondary} disabled={busy || !summary.testWaiting} onClick={() => act('mail/start', { scope: 'test' }, () => 'Test emails are queued. Now start the sender with the button that appears below.')}>
               Send test emails ({summary.testWaiting})
             </button>
-            <button type="button" className={styles.primary} disabled={busy || !summary.waiting} onClick={() => act('mail/start', { scope: 'all' }, () => 'Sending started. The sender picks it up within about 10 minutes, test users first.')}>
+            <button type="button" className={styles.primary} disabled={busy || !summary.waiting} onClick={() => act('mail/start', { scope: 'all' }, () => 'Sending started. Now start the sender with the button that appears below.')}>
               {campaign.state === 'paused' && campaign.scope === 'all' ? 'Resume sending' : 'Send to everyone'} ({summary.waiting})
             </button>
           </>

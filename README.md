@@ -104,6 +104,8 @@ Leave out `--remote` to use the local development database with `npm run build` 
 
 ### Running more events
 
+The Event tab opens with a **Get this event ready** checklist that walks through the steps in order and shows the button for the next one: event details, banner design, participants, tickets, a test email to yourself, then Send to everyone. Importing a CSV shows a preview first (how many rows are ready, which are duplicates or wrong) and saves nothing until you confirm; a sample CSV can be downloaded. **Send me a test email** sends a real sample ticket to an address you type. Test tickets do not count in the headcount. After Send, the Mail tab shows a box with a link to the GitHub Run workflow page, because the sender still needs that one click.
+
 The desk is reusable. Press **Switch or new event** on the Event tab to open another event or create one. Every event has its own list, scan history, email queue, email wording and banner design, and scanning always checks the active event, so a ticket from another event shows as not registered. A new event can copy the email text and banner from the one you have open. The first event (Orientation) keeps its original email until you write new text for it.
 
 1. **Event settings**: set the name, date, time and venue, write the email subject and message (use `{name}`, `{team}`, `{event}`, `{date}`, `{time}`, `{venue}`; a line with an empty value is left out), and upload the banner design (a PNG, JPG or WebP with one plain white square for the QR code).

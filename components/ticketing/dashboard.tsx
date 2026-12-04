@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api, eventHeaders, formatDateTime, formatTime, type Attendee, type EventInfo, type EventSummary, type ImportResult } from './api';
+import { api, eventHeaders, formatDateTime, formatTime, type Attendee, type EventInfo, type EventSummary, type ImportPreview, type ImportResult } from './api';
 import { downloadBanner, forgetTemplate, generateTickets, uploadBanner } from './banner';
 import { downloadCanvas, drawQr, fileSafe, ticketCard } from './qr';
 import styles from './ticketing.module.css';
@@ -19,6 +19,7 @@ type Props = {
   onReload: () => Promise<void>;
   onLogout: () => void;
   onSwitchEvent: (id: number) => void;
+  onOpenMail: () => void;
 };
 
 function csvCell(value: string | number | null) {
@@ -26,7 +27,7 @@ function csvCell(value: string | number | null) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRemove, onReload, onLogout, onSwitchEvent }: Props) {
+export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRemove, onReload, onLogout, onSwitchEvent, onOpenMail }: Props) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(PAGE);
@@ -34,14 +35,16 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
   const [panel, setPanel] = useState<'none' | 'add' | 'import' | 'events' | 'settings'>('none');
   const [ticketRun, setTicketRun] = useState(0);
 
-  const present = attendees.filter(attendee => attendee.checkedInAt).length;
-  const total = attendees.length;
+  // Throwaway test tickets are not part of the headcount.
+  const counted = useMemo(() => attendees.filter(attendee => attendee.source !== 'test'), [attendees]);
+  const present = counted.filter(attendee => attendee.checkedInAt).length;
+  const total = counted.length;
   const rate = total ? Math.round((present / total) * 100) : 0;
 
   const lastHour = useMemo(() => {
     const since = Date.now() - 3600_000;
-    return attendees.filter(attendee => (attendee.checkedInAt ?? 0) > since).length;
-  }, [attendees]);
+    return counted.filter(attendee => (attendee.checkedInAt ?? 0) > since).length;
+  }, [counted]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -81,6 +84,15 @@ export function Dashboard({ event, attendees, username, onEvent, onUpsert, onRem
   return (
     <div className={styles.dashboard}>
       <EventName event={event} onEvent={onEvent} />
+      <Checklist
+        event={event}
+        attendees={attendees}
+        onSettings={() => setPanel('settings')}
+        onImport={() => setPanel('import')}
+        onTickets={() => setTicketRun(run => run + 1)}
+        onUpsert={onUpsert}
+        onOpenMail={onOpenMail}
+      />
       <div className={styles.actions}>
         <button type="button" className={styles.secondary} aria-expanded={panel === 'events'} onClick={() => setPanel(panel === 'events' ? 'none' : 'events')}>Switch or new event</button>
         <button type="button" className={styles.secondary} aria-expanded={panel === 'settings'} onClick={() => setPanel(panel === 'settings' ? 'none' : 'settings')}>Event settings</button>
@@ -248,10 +260,27 @@ function AddPerson({ onAdded }: { onAdded: (attendee: Attendee) => void }) {
   );
 }
 
+const SAMPLE_CSV = 'Name,Email,Phone,Team name\nAyesha Rahman,ayesha@example.com,01711000000,Team Alpha\nTanvir Hasan,tanvir@example.com,01811000000,Team Beta\n';
+
+function downloadSampleCsv() {
+  const url = URL.createObjectURL(new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'participants-sample.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// Step 1 reads the file and shows what would happen. Nothing is saved until the
+// organizer presses Import, so a wrong file or column costs nothing.
 function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [csv, setCsv] = useState('');
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   async function choose(change: ChangeEvent<HTMLInputElement>) {
@@ -260,30 +289,84 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
     setBusy(true);
     setMessage('');
     setError('');
+    setPreview(null);
     try {
       if (file.size > 5_000_000) throw new Error('Use a CSV smaller than 5 MB');
-      const result = await api<ImportResult>('attendees/import', { method: 'POST', body: { csv: await file.text() } });
-      await onImported();
-      const parts = [`Added ${result.added.length}`];
-      if (result.duplicates) parts.push(`${result.duplicates} already registered`);
-      if (result.invalid.length) parts.push(`${result.invalid.length} skipped (line ${result.invalid.slice(0, 5).map(item => item.line).join(', ')}${result.invalid.length > 5 ? ', …' : ''})`);
-      setMessage(`${parts.join('. ')}.`);
+      const text = await file.text();
+      const result = await api<{ preview: ImportPreview }>('attendees/import', { method: 'POST', body: { csv: text, dryRun: true } });
+      setCsv(text);
+      setPreview(result.preview);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Import failed');
+      setError(problem instanceof Error ? problem.message : 'Could not read that file');
     } finally {
       setBusy(false);
       if (input.current) input.current.value = '';
     }
   }
 
+  async function confirm() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<ImportResult>('attendees/import', { method: 'POST', body: { csv } });
+      setPreview(null);
+      setCsv('');
+      await onImported();
+      setMessage(`Added ${result.added.length} people. Their tickets are being drawn now.`);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Import failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const missingColumns = preview ? [!preview.columns.email && 'Email', !preview.columns.phone && 'Phone', !preview.columns.team && 'Team'].filter(Boolean) : [];
+
   return (
     <div className={styles.card}>
-      <h2>Import a CSV</h2>
-      <p className={styles.hint}>Needs a <b>Name</b> column. Add <b>Email</b>, <b>Phone</b> and <b>Team</b> columns (and <b>ID</b> if you have it). People whose email or student ID is already on this event are skipped. Tickets are drawn automatically after the import.</p>
-      <label className={styles.fileButton}>
-        <input ref={input} type="file" accept=".csv,text/csv" onChange={choose} disabled={busy} />
-        <span>{busy ? 'Importing…' : 'Choose CSV file'}</span>
-      </label>
+      <h2>Add people from a CSV</h2>
+      <p className={styles.hint}>
+        Save your sheet as CSV with the columns <b>Name</b>, <b>Email</b>, <b>Phone</b> and <b>Team name</b>. Only Name is required, but a person without an email cannot be sent a ticket.
+        You will see a preview before anything is saved.
+      </p>
+      <button type="button" className={styles.linkButton} onClick={downloadSampleCsv}>Download a sample CSV</button>
+      {!preview && (
+        <label className={styles.fileButton}>
+          <input ref={input} type="file" accept=".csv,text/csv" onChange={choose} disabled={busy} />
+          <span>{busy ? 'Reading…' : 'Choose CSV file'}</span>
+        </label>
+      )}
+
+      {preview && (
+        <div className={styles.preview}>
+          <p><b>{preview.ready}</b> of {preview.total} rows are ready to import.</p>
+          {preview.sample.length > 0 && (
+            <ul className={styles.previewSample}>
+              {preview.sample.map((person, index) => (
+                <li key={index}>{[person.name, person.team, person.email, person.phone].filter(Boolean).join(' · ')}</li>
+              ))}
+            </ul>
+          )}
+          {missingColumns.length > 0 && <p className={styles.mailAlert} role="alert">No {missingColumns.join(', ')} column found in this file. Check the column names in the first row.</p>}
+          {preview.noEmail > 0 && preview.columns.email && <p className={styles.mailAlert} role="alert">{preview.noEmail} {preview.noEmail === 1 ? 'person has' : 'people have'} no email, so no ticket can be emailed to them.</p>}
+          {preview.skippedCount > 0 && (
+            <details>
+              <summary>{preview.skippedCount} skipped as already on this event</summary>
+              <ul className={styles.previewList}>{preview.skipped.map((item, index) => <li key={index}>{item.line ? `Row ${item.line}: ` : ''}{item.name}. {item.reason}.</li>)}</ul>
+            </details>
+          )}
+          {preview.invalidCount > 0 && (
+            <details open>
+              <summary>{preview.invalidCount} rows have a problem and will be left out</summary>
+              <ul className={styles.previewList}>{preview.invalid.map((item, index) => <li key={index}>Row {item.line}: {item.reason}.</li>)}</ul>
+            </details>
+          )}
+          <div className={styles.row}>
+            <button type="button" className={styles.primary} disabled={busy || !preview.ready} onClick={confirm}>{busy ? 'Importing…' : `Import ${preview.ready} ${preview.ready === 1 ? 'person' : 'people'}`}</button>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => { setPreview(null); setCsv(''); }}>Choose another file</button>
+          </div>
+        </div>
+      )}
       {message && <p className={styles.success} role="status">{message}</p>}
       {error && <p className={styles.errorText} role="alert">{error}</p>}
     </div>
@@ -704,5 +787,117 @@ function TicketMaker({ event, attendees, trigger, onUpsert }: { event: EventInfo
       )}
       {problems.map(problem => <p key={problem} className={styles.errorText} role="alert">{problem}</p>)}
     </div>
+  );
+}
+
+// Sends a real sample ticket email to an address the organizer types.
+function TestEmail({ event, onUpsert, onOpenMail }: { event: EventInfo; onUpsert: (attendee: Attendee) => void; onOpenMail: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [queued, setQueued] = useState(false);
+
+  async function send(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault();
+    const email = String(new FormData(formEvent.currentTarget).get('email') ?? '');
+    setBusy(true);
+    setError('');
+    try {
+      const made = await api<{ attendee: Attendee }>('test-person', { method: 'POST', body: { email } });
+      const ready = await uploadBanner(made.attendee);
+      onUpsert(ready);
+      await api('mail/start', { method: 'POST', body: { scope: 'test' } });
+      setQueued(true);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not send the test');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (queued) {
+    return (
+      <div className={styles.stepNote}>
+        <p>Test queued. One more step: open the Mail tab and follow the box that says to press <b>Run workflow</b> on GitHub. The test arrives within a minute or two after that.</p>
+        <button type="button" className={styles.primary} onClick={onOpenMail}>Open the Mail tab</button>
+      </div>
+    );
+  }
+  return (
+    <form className={styles.stepNote} onSubmit={send}>
+      <label><span>Send a sample ticket to</span><input name="email" type="email" required maxLength={160} autoComplete="email" autoCapitalize="none" placeholder="your own email address" /></label>
+      {!event.hasTemplate && <p className={styles.hint}>Upload the banner design first.</p>}
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      <button type="submit" className={styles.primary} disabled={busy || !event.hasTemplate}>{busy ? 'Preparing…' : 'Send me a test email'}</button>
+    </form>
+  );
+}
+
+type Step = { key: string; title: string; done: boolean; detail: string; optional?: boolean };
+
+// One ordered list, so nobody has to remember what comes next. The first step
+// that is not done is highlighted and has the button for it.
+function Checklist({ event, attendees, onSettings, onImport, onTickets, onUpsert, onOpenMail }: {
+  event: EventInfo;
+  attendees: Attendee[];
+  onSettings: () => void;
+  onImport: () => void;
+  onTickets: () => void;
+  onUpsert: (attendee: Attendee) => void;
+  onOpenMail: () => void;
+}) {
+  const [testing, setTesting] = useState(false);
+  const real = attendees.filter(person => person.source !== 'test');
+  const withEmail = real.filter(person => person.email);
+  const missingTickets = real.filter(person => !person.ticketReady).length;
+  const notEmailed = real.length - withEmail.length;
+  const sentCount = withEmail.filter(person => person.mailStatus === 'sent').length;
+  const tested = attendees.some(person => person.source === 'test' && person.mailStatus === 'sent');
+
+  const steps: Step[] = [
+    { key: 'details', title: 'Event details and email wording', done: Boolean(event.eventDate && event.venue), detail: 'Add the date, time and venue, and read the email text.' },
+    { key: 'banner', title: 'Banner design', done: event.hasTemplate, detail: 'Upload the ticket image with one white square for the QR code.' },
+    { key: 'people', title: 'Add the participants', done: real.length > 0, detail: notEmailed && real.length ? `${notEmailed} of ${real.length} have no email and will not be emailed.` : 'Import a CSV with name, email, phone and team.' },
+    { key: 'tickets', title: 'Tickets drawn', done: real.length > 0 && missingTickets === 0, detail: missingTickets ? `${missingTickets} still need a ticket.` : 'Each person gets a ticket with their own QR code.' },
+    { key: 'test', title: 'Send yourself a test', done: tested, detail: 'See the real email before everyone gets it. Recommended.', optional: true },
+    { key: 'send', title: 'Send to everyone', done: withEmail.length > 0 && sentCount === withEmail.length, detail: withEmail.length ? `${sentCount} of ${withEmail.length} sent.` : 'Open the Mail tab and press Send to everyone.' },
+  ];
+  const required = steps.filter(step => !step.optional);
+  const ready = required.slice(0, 4).every(step => step.done);
+  const current = steps.find(step => !step.done && !(step.optional && !ready)) ?? null;
+  const doneCount = steps.filter(step => step.done).length;
+
+  function action(step: Step) {
+    if (step.key === 'details') return <button type="button" className={styles.primary} onClick={onSettings}>Open event settings</button>;
+    if (step.key === 'banner') return <button type="button" className={styles.primary} onClick={onSettings}>Upload banner design</button>;
+    if (step.key === 'people') return <button type="button" className={styles.primary} onClick={onImport}>Import participants</button>;
+    if (step.key === 'tickets') return event.hasTemplate
+      ? <button type="button" className={styles.primary} onClick={onTickets}>Generate tickets</button>
+      : <p className={styles.hint}>Upload the banner design first.</p>;
+    if (step.key === 'test') return testing ? <TestEmail event={event} onUpsert={onUpsert} onOpenMail={onOpenMail} /> : (
+      <div className={styles.row}>
+        <button type="button" className={styles.primary} onClick={() => setTesting(true)}>Send me a test</button>
+        <button type="button" className={styles.secondary} onClick={onOpenMail}>Skip to sending</button>
+      </div>
+    );
+    return <button type="button" className={styles.primary} onClick={onOpenMail}>Open the Mail tab</button>;
+  }
+
+  return (
+    <section className={styles.card} aria-label="Setup steps">
+      <h2>Get this event ready <small className={styles.stepCount}>{doneCount} of {steps.length} done</small></h2>
+      <ol className={styles.steps}>
+        {steps.map((step, index) => (
+          <li key={step.key} data-done={step.done} data-current={current?.key === step.key}>
+            <span className={styles.stepMark} aria-hidden="true">{step.done ? '✓' : index + 1}</span>
+            <div>
+              <b>{step.title}{step.optional && !step.done ? ' (recommended)' : ''}</b>
+              {(current?.key === step.key || !step.done) && <small>{step.detail}</small>}
+              {current?.key === step.key && <div className={styles.stepAction}>{action(step)}</div>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {!current && <p className={styles.success}>Everything is sent. On the day, open the Scan tab and scan each ticket at the door.</p>}
+    </section>
   );
 }

@@ -426,3 +426,25 @@
 .eventList li > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: 0; background: none; text-align: left; color: inherit; }
 .eventList li > button[aria-current='true'] { box-shadow: inset 3px 0 0 var(--accent); }
 .eventList li > .linkButton { padding-right: 14px; }
+
+/* Setup checklist, CSV preview and sender step. */
+.liveWarn { display: grid; gap: 10px; padding: 14px; font-size: .92rem; }
+.liveWarn ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+a.primary { display: grid; place-items: center; min-height: 48px; padding: 0 16px; border-radius: 12px; text-align: center; text-decoration: none; font-weight: 650; }
+.stepCount { display: block; margin-top: 2px; font-size: .8rem; font-weight: 500; color: var(--muted); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 8px; border-radius: 12px; }
+.steps li > div { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.steps li small { color: var(--muted); font-size: .85rem; line-height: 1.4; }
+.steps li[data-done='true'] b { color: var(--muted); font-weight: 550; }
+.steps li[data-current='true'] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.stepMark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); font-size: .85rem; font-weight: 700; color: var(--muted); }
+.steps li[data-done='true'] .stepMark { background: #1d5b36; border-color: #1d5b36; color: #fff; }
+.steps li[data-current='true'] .stepMark { background: var(--accent); border-color: var(--accent); color: #fff; }
+.stepAction { margin-top: 6px; }
+.stepNote { display: grid; gap: 10px; }
+.stepNote p { margin: 0; line-height: 1.5; }
+.preview { display: grid; gap: 12px; }
+.preview > p { margin: 0; }
+.previewSample, .previewList { margin: 0; padding-left: 18px; font-size: .88rem; line-height: 1.5; color: var(--muted); }
+.preview summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; font-weight: 600; }
