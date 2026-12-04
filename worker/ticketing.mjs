@@ -302,7 +302,8 @@ async function importAttendees(request, env, ev) {
   let invalid = [];
   let columns = null;
   if (typeof body.csv === 'string') {
-    const parsed = attendeesFromCsv(body.csv);
+    const fixes = body.fixes && typeof body.fixes === 'object' && !Array.isArray(body.fixes) ? body.fixes : {};
+    const parsed = attendeesFromCsv(body.csv, fixes);
     if (parsed.error) throw new HttpError(400, parsed.error);
     ({ attendees, invalid, columns } = parsed);
   } else if (Array.isArray(body.rows)) {
@@ -320,7 +321,11 @@ async function importAttendees(request, env, ev) {
   const seen = new Set(known.results.map(row => row.student_id).filter(Boolean));
   const skipped = [];
   const unique = attendees.filter(attendee => {
-    const skip = reason => { skipped.push({ line: attendee.line ?? null, name: attendee.name, reason }); return false; };
+    const skip = reason => {
+      const { name, studentId, email, phone, team } = attendee;
+      skipped.push({ line: attendee.line ?? null, name, reason, row: { name, studentId: studentId ?? '', email: email ?? '', phone: phone ?? '', team: team ?? '' } });
+      return false;
+    };
     if (attendee.email && seenEmails.has(attendee.email)) return skip('This email is already on the event');
     if (attendee.studentId && seen.has(attendee.studentId)) return skip('This student ID is already on the event');
     if (attendee.studentId) seen.add(attendee.studentId);
@@ -351,7 +356,7 @@ async function importAttendees(request, env, ev) {
 async function testPerson(request, env, ev) {
   const body = await readJson(request);
   const email = String(body.email ?? '').trim().toLowerCase().slice(0, 160);
-  if (!/^[^s@]+@[^s@]+.[^s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
   const campaign = await env.DB.prepare('SELECT state FROM mail_campaigns WHERE event_id = ?').bind(ev).first();
   if (campaign?.state === 'running') throw new HttpError(409, 'Sending is running right now. Pause it in the Mail tab first.');
   const existing = await env.DB.prepare(`UPDATE attendees SET mail_status = 'pending', mail_error = NULL, mail_sent_at = NULL, mail_claim = NULL

@@ -52,14 +52,16 @@ export type Bootstrap = { username: string; event: EventInfo; attendees: Attende
 
 export type CheckInResult = { result: 'checked_in' | 'already' | 'not_found'; attendee: Attendee | null };
 
+export type RowFields = { name: string; studentId: string; email: string; phone: string; team: string };
+
 export type ImportPreview = {
   total: number;
   ready: number;
   noEmail: number;
   columns: { name: boolean; email: boolean; phone: boolean; team: boolean; studentId: boolean };
-  skipped: { line: number | null; name: string; reason: string }[];
+  skipped: { line: number | null; name: string; reason: string; row: RowFields }[];
   skippedCount: number;
-  invalid: { line: number; reason: string }[];
+  invalid: { line: number; reason: string; row: RowFields }[];
   invalidCount: number;
   sample: { name: string; email: string | null; phone: string | null; team: string | null }[];
 };

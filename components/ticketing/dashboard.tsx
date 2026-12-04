@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { api, eventHeaders, formatDateTime, formatTime, type Attendee, type EventInfo, type EventSummary, type ImportPreview, type ImportResult } from './api';
+import { api, eventHeaders, formatDateTime, formatTime, type Attendee, type EventInfo, type EventSummary, type ImportPreview, type ImportResult, type RowFields } from './api';
 import { downloadBanner, forgetTemplate, generateTickets, uploadBanner } from './banner';
 import { downloadCanvas, drawQr, fileSafe, ticketCard } from './qr';
 import styles from './ticketing.module.css';
@@ -281,6 +281,10 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
   const [error, setError] = useState('');
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // Corrections typed in the preview, keyed by the row number in the file.
+  const [fixes, setFixes] = useState<Record<number, RowFields>>({});
+  const [openLine, setOpenLine] = useState<number | null>(null);
+  const [draft, setDraft] = useState<RowFields | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   async function choose(change: ChangeEvent<HTMLInputElement>) {
@@ -295,6 +299,8 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
       const text = await file.text();
       const result = await api<{ preview: ImportPreview }>('attendees/import', { method: 'POST', body: { csv: text, dryRun: true } });
       setCsv(text);
+      setFixes({});
+      setOpenLine(null);
       setPreview(result.preview);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Could not read that file');
@@ -308,9 +314,11 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
     setBusy(true);
     setError('');
     try {
-      const result = await api<ImportResult>('attendees/import', { method: 'POST', body: { csv } });
+      const result = await api<ImportResult>('attendees/import', { method: 'POST', body: { csv, fixes } });
       setPreview(null);
       setCsv('');
+      setFixes({});
+      setOpenLine(null);
       await onImported();
       setMessage(`Added ${result.added.length} people. Their tickets are being drawn now.`);
     } catch (problem) {
@@ -320,6 +328,58 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
     }
   }
 
+  function startFix(line: number, row: RowFields) {
+    setOpenLine(line);
+    setDraft({ ...row });
+    setError('');
+  }
+
+  // Saves the typed correction and checks the whole file again, so the counts stay true.
+  async function applyFix(line: number) {
+    if (!draft) return;
+    const next = { ...fixes, [line]: draft };
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ preview: ImportPreview }>('attendees/import', { method: 'POST', body: { csv, fixes: next, dryRun: true } });
+      setFixes(next);
+      setPreview(result.preview);
+      setOpenLine(null);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not check that change');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function problemRow(item: { line: number | null; reason: string; row: RowFields }, index: number) {
+    const line = item.line;
+    const open = line !== null && openLine === line && draft !== null;
+    const field = (key: keyof RowFields, label: string, type = 'text') => (
+      <label><span>{label}</span><input type={type} value={draft?.[key] ?? ''} maxLength={160} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={change => setDraft(current => (current ? { ...current, [key]: change.target.value } : current))} /></label>
+    );
+    return (
+      <li key={line ?? index}>
+        {line ? `Row ${line}: ` : ''}{item.row.name || 'No name'}. {item.reason}.{' '}
+        {line !== null && !open && <button type="button" className={styles.linkButton} disabled={busy} onClick={() => startFix(line, item.row)}>Fix this row</button>}
+        {open && line !== null && (
+          <div className={styles.editForm}>
+            {field('name', 'Full name')}
+            {field('email', 'Email', 'email')}
+            {field('phone', 'Phone', 'tel')}
+            {field('team', 'Team name')}
+            {field('studentId', 'Student ID')}
+            <div className={styles.row}>
+              <button type="button" className={styles.primary} disabled={busy} onClick={() => applyFix(line)}>{busy ? 'Checking…' : 'Save and check'}</button>
+              <button type="button" className={styles.secondary} disabled={busy} onClick={() => setOpenLine(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  }
+
+  const fixedCount = Object.keys(fixes).length;
   const missingColumns = preview ? [!preview.columns.email && 'Email', !preview.columns.phone && 'Phone', !preview.columns.team && 'Team'].filter(Boolean) : [];
 
   return (
@@ -350,20 +410,21 @@ function ImportCsv({ onImported }: { onImported: () => Promise<void> }) {
           {missingColumns.length > 0 && <p className={styles.mailAlert} role="alert">No {missingColumns.join(', ')} column found in this file. Check the column names in the first row.</p>}
           {preview.noEmail > 0 && preview.columns.email && <p className={styles.mailAlert} role="alert">{preview.noEmail} {preview.noEmail === 1 ? 'person has' : 'people have'} no email, so no ticket can be emailed to them.</p>}
           {preview.skippedCount > 0 && (
-            <details>
+            <details open>
               <summary>{preview.skippedCount} skipped as already on this event</summary>
-              <ul className={styles.previewList}>{preview.skipped.map((item, index) => <li key={index}>{item.line ? `Row ${item.line}: ` : ''}{item.name}. {item.reason}.</li>)}</ul>
+              <ul className={styles.previewList}>{preview.skipped.map(problemRow)}</ul>
             </details>
           )}
           {preview.invalidCount > 0 && (
             <details open>
-              <summary>{preview.invalidCount} rows have a problem and will be left out</summary>
-              <ul className={styles.previewList}>{preview.invalid.map((item, index) => <li key={index}>Row {item.line}: {item.reason}.</li>)}</ul>
+              <summary>{preview.invalidCount} {preview.invalidCount === 1 ? 'row has' : 'rows have'} a problem and will be left out unless you fix {preview.invalidCount === 1 ? 'it' : 'them'}</summary>
+              <ul className={styles.previewList}>{preview.invalid.map(problemRow)}</ul>
             </details>
           )}
+          {fixedCount > 0 && <p className={styles.hint}>You corrected {fixedCount} {fixedCount === 1 ? 'row' : 'rows'} here. Your CSV file itself is not changed.</p>}
           <div className={styles.row}>
             <button type="button" className={styles.primary} disabled={busy || !preview.ready} onClick={confirm}>{busy ? 'Importing…' : `Import ${preview.ready} ${preview.ready === 1 ? 'person' : 'people'}`}</button>
-            <button type="button" className={styles.secondary} disabled={busy} onClick={() => { setPreview(null); setCsv(''); }}>Choose another file</button>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => { setPreview(null); setCsv(''); setFixes({}); setOpenLine(null); }}>Choose another file</button>
           </div>
         </div>
       )}

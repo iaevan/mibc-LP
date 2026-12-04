@@ -102,7 +102,7 @@ export function cleanAttendee(input) {
 
 // Finds Name, ID and Email columns by header, in any order. Serial number
 // columns and anything else are ignored, so exported sheets work as they are.
-export function attendeesFromCsv(text) {
+export function attendeesFromCsv(text, fixes = {}) {
   const [header, ...body] = parseCsv(text);
   if (!header) return { attendees: [], invalid: [], error: 'The file is empty' };
   const labels = header.map(cell => cell.trim().toLowerCase().replace(/[^a-z]/g, ''));
@@ -115,14 +115,18 @@ export function attendeesFromCsv(text) {
   const attendees = [];
   const invalid = [];
   body.forEach((cells, index) => {
-    const result = cleanAttendee({
-      name: cells[nameColumn],
-      studentId: idColumn >= 0 ? cells[idColumn] : '',
-      email: emailColumn >= 0 ? cells[emailColumn] : '',
-      phone: phoneColumn >= 0 ? cells[phoneColumn] : '',
-      team: teamColumn >= 0 ? cells[teamColumn] : '',
-    });
-    if (result.error) invalid.push({ line: index + 2, reason: result.error });
+    // The organizer can correct a row from the preview. Their text replaces the file's cell for that row number.
+    const fix = fixes?.[index + 2] ?? null;
+    const pick = (key, value) => (fix && typeof fix[key] === 'string' ? fix[key] : value ?? '');
+    const raw = {
+      name: pick('name', cells[nameColumn]),
+      studentId: pick('studentId', idColumn >= 0 ? cells[idColumn] : ''),
+      email: pick('email', emailColumn >= 0 ? cells[emailColumn] : ''),
+      phone: pick('phone', phoneColumn >= 0 ? cells[phoneColumn] : ''),
+      team: pick('team', teamColumn >= 0 ? cells[teamColumn] : ''),
+    };
+    const result = cleanAttendee(raw);
+    if (result.error) invalid.push({ line: index + 2, reason: result.error, row: raw });
     else attendees.push({ ...result.attendee, line: index + 2 });
   });
   const columns = { name: true, email: emailColumn >= 0, phone: phoneColumn >= 0, team: teamColumn >= 0, studentId: idColumn >= 0 };
