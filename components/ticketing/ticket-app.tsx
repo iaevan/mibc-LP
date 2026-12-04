@@ -10,7 +10,7 @@ import { Scanner } from './scanner';
 import styles from './ticketing.module.css';
 
 type Status = CheckInResult['result'] | 'checking' | 'invalid';
-type Overlay = { key: number; token: string; status: Status; attendee: Attendee | null; previous: number | null; by: string | null };
+type Overlay = { key: number; token: string; status: Status; attendee: Attendee | null; previous: number | null; by: string | null; otherEvent?: { id: number; name: string } | null };
 type Pending = { token: string; scannedAt: number; eventId?: number };
 
 const OVERLAY_MS = 5000;
@@ -110,6 +110,11 @@ export function TicketApp() {
       if (known) remove(known.id);
     }
     // If another scanner got there first, correct the card that is showing.
+    // A ticket for another event needs a tap to switch, so keep the card up longer.
+    if (response.otherEvent) {
+      clearTimeout(overlayTimer.current);
+      overlayTimer.current = setTimeout(() => setOverlay(null), 20000);
+    }
     setOverlay(current => {
       if (!current || current.token !== token) return current;
       if (current.status === 'checking') signal(response.result);
@@ -120,6 +125,7 @@ export function TicketApp() {
           attendee: response.attendee,
           previous: response.result === 'already' ? response.attendee?.checkedInAt ?? null : current.previous,
           by: response.result === 'already' ? response.attendee?.checkedInBy ?? null : current.by,
+          otherEvent: response.otherEvent ?? null,
         };
       }
       return current;
@@ -233,7 +239,7 @@ export function TicketApp() {
       <main className={styles.main}>
         <section className={styles.panel} hidden={tab !== 'scan'}>
           <Scanner active={tab === 'scan'} onDecode={onDecode}>
-            {overlay && <ScanCard overlay={overlay} onClose={() => setOverlay(null)} />}
+            {overlay && <ScanCard overlay={overlay} eventName={event?.name ?? ''} onClose={() => setOverlay(null)} onSwitch={id => { setTab('event'); switchEvent(id); }} />}
           </Scanner>
         </section>
         {tab === 'event' && event && (
@@ -297,7 +303,7 @@ const STATUS_TEXT: Record<Status, string> = {
   checking: 'Checking…',
 };
 
-function ScanCard({ overlay, onClose }: { overlay: Overlay; onClose: () => void }) {
+function ScanCard({ overlay, eventName, onClose, onSwitch }: { overlay: Overlay; eventName: string; onClose: () => void; onSwitch: (id: number) => void }) {
   const { attendee, status } = overlay;
   return (
     <div key={overlay.key} className={styles.scanCard} data-status={status} role="alert" onClick={onClose}>
@@ -318,9 +324,17 @@ function ScanCard({ overlay, onClose }: { overlay: Overlay; onClose: () => void 
           )}
         </>
       ) : (
-        <p className={styles.scanNote}>
-          {status === 'checking' ? 'Looking up this ticket.' : status === 'invalid' ? 'This QR code is not a ticket for this event.' : 'This ticket is not registered. Check the person in the Event tab.'}
-        </p>
+        <>
+          <p className={styles.scanNote}>
+            {status === 'checking' ? 'Looking up this ticket.'
+              : status === 'invalid' ? 'This QR code is not a ticket for this event.'
+                : overlay.otherEvent ? `This ticket is for "${overlay.otherEvent.name}". This desk is checking people in for "${eventName}".`
+                  : `This ticket is not registered for "${eventName}". Check the person in the Event tab.`}
+          </p>
+          {overlay.otherEvent && (
+            <button type="button" className={styles.primary} onClick={click => { click.stopPropagation(); onSwitch(overlay.otherEvent!.id); }}>Switch to {overlay.otherEvent.name}</button>
+          )}
+        </>
       )}
       <span className={styles.countdown} aria-hidden="true" />
     </div>

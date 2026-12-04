@@ -199,7 +199,13 @@ async function checkIn(request, env, ctx, username) {
   const result = !row ? 'not_found' : update.meta.changes === 1 ? 'checked_in' : 'already';
   ctx.waitUntil(env.DB.prepare('INSERT INTO scans (event_id, attendee_id, token, result, scanned_by, scanned_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(ev, row?.id ?? null, token, result, username, at).run());
-  return json({ result, attendee: row ? toAttendee(row) : null });
+  // The code is real but belongs to another event: say so, so the desk can switch to it.
+  let otherEvent = null;
+  if (!row) {
+    const other = await env.DB.prepare('SELECT a.event_id AS id, e.name AS name FROM attendees a JOIN events e ON e.id = a.event_id WHERE a.token = ?').bind(token).first();
+    if (other) otherEvent = { id: other.id, name: other.name };
+  }
+  return json({ result, attendee: row ? toAttendee(row) : null, otherEvent });
 }
 
 const clean = (value, max) => String(value ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, max);

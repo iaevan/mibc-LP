@@ -50,7 +50,7 @@ export type SupportSummary = { waiting: number; unread: number };
 
 export type Bootstrap = { username: string; event: EventInfo; attendees: Attendee[]; support?: SupportSummary; serverTime: number };
 
-export type CheckInResult = { result: 'checked_in' | 'already' | 'not_found'; attendee: Attendee | null };
+export type CheckInResult = { result: 'checked_in' | 'already' | 'not_found'; attendee: Attendee | null; otherEvent?: { id: number; name: string } | null };
 
 export type RowFields = { name: string; studentId: string; email: string; phone: string; team: string };
 
