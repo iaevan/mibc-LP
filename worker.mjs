@@ -1,7 +1,7 @@
 import { API_PREFIX, handleTicketApi, serveTicketPage } from './worker/ticketing.mjs';
 import { campaignGateway, serveAdmin } from './worker/campaigns/gateway.mjs';
 import { PUBLIC_CASE_API, handlePublicCaseApi, serveCasePage } from './worker/cases.mjs';
-import { PUBLIC_SUPPORT_API, handlePublicSupportApi } from './worker/support.mjs';
+import { ADMIN_SUPPORT_PREFIX, PUBLIC_SUPPORT_API, handleAdminSupport, handlePublicSupportApi } from './worker/support.mjs';
 
 const PREFIX = '/mibc-pulse';
 const PROJECT_TOKEN = 'phc_DbtF2v2rM5f4jj4quFvWzDebRTytBxvbhKNsLvgc2Zim';
@@ -9,6 +9,8 @@ const PROJECT_TOKEN = 'phc_DbtF2v2rM5f4jj4quFvWzDebRTytBxvbhKNsLvgc2Zim';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Help desk screens inside /admin. Handled here, not by the campaign service.
+    if (url.pathname === ADMIN_SUPPORT_PREFIX || url.pathname.startsWith(`${ADMIN_SUPPORT_PREFIX}/`)) return handleAdminSupport(request, env);
     if (url.pathname === '/api/campaigns' || url.pathname.startsWith('/api/campaigns/')) return campaignGateway(request, env);
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return serveAdmin(request, env);
     if (url.pathname.startsWith(API_PREFIX)) return handleTicketApi(request, env, ctx);

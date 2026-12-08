@@ -106,3 +106,7 @@ export function formatDateTime(value: number | null) {
   if (!value) return '';
   return new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
+
+// The help desk screens run in the ticket desk (/api/tm) and in /admin
+// (/api/campaigns/support), so they take the request function to use.
+export type Requester = <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;

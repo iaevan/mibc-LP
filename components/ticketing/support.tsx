@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { api, ApiError, formatDateTime, formatTime, type SupportSummary } from './api';
+import { ApiError, formatDateTime, formatTime, type Requester, type SupportSummary } from './api';
 import styles from './ticketing.module.css';
 
 type Status = 'open' | 'answered' | 'closed';
@@ -46,9 +46,9 @@ function ago(value: number, now: number) {
   return hours < 24 ? `${hours}h ago` : formatDateTime(value);
 }
 
-type Props = { active: boolean; username: string; onUnauthorized: () => void; onSummary: (summary: SupportSummary) => void };
+type Props = { active: boolean; username: string; request: Requester; onUnauthorized: () => void; onSummary: (summary: SupportSummary) => void };
 
-export function SupportPanel({ active, username, onUnauthorized, onSummary }: Props) {
+export function SupportPanel({ active, username, request, onUnauthorized, onSummary }: Props) {
   const [filter, setFilter] = useState<'active' | 'closed'>('active');
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -62,13 +62,13 @@ export function SupportPanel({ active, username, onUnauthorized, onSummary }: Pr
 
   const loadList = useCallback(async () => {
     try {
-      const data = await api<{ threads: Thread[]; summary: SupportSummary; serverTime: number }>(`support${filter === 'closed' ? '?status=closed' : ''}`);
+      const data = await request<{ threads: Thread[]; summary: SupportSummary; serverTime: number }>(`support${filter === 'closed' ? '?status=closed' : ''}`);
       setThreads(data.threads);
       setNow(data.serverTime);
       onSummary(data.summary);
       setError('');
     } catch (problem) { failed(problem); }
-  }, [filter, failed, onSummary]);
+  }, [filter, failed, onSummary, request]);
 
   useEffect(() => {
     if (!active || selected !== null) return;
@@ -78,7 +78,7 @@ export function SupportPanel({ active, username, onUnauthorized, onSummary }: Pr
   }, [active, selected, loadList]);
 
   if (selected !== null) {
-    return <Conversation id={selected} username={username} active={active} onBack={() => { setSelected(null); setThreads(null); }} onFailed={failed} />;
+    return <Conversation id={selected} username={username} request={request} active={active} onBack={() => { setSelected(null); setThreads(null); }} onFailed={failed} />;
   }
 
   return (
@@ -119,8 +119,8 @@ export function SupportPanel({ active, username, onUnauthorized, onSummary }: Pr
   );
 }
 
-function Conversation({ id, username, active, onBack, onFailed }: {
-  id: number; username: string; active: boolean; onBack: () => void; onFailed: (problem: unknown) => void;
+function Conversation({ id, username, request, active, onBack, onFailed }: {
+  id: number; username: string; request: Requester; active: boolean; onBack: () => void; onFailed: (problem: unknown) => void;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
   const [match, setMatch] = useState<Match>(null);
@@ -136,7 +136,7 @@ function Conversation({ id, username, active, onBack, onFailed }: {
     if (loading.current) return;
     loading.current = true;
     try {
-      const data = await api<{ thread: Thread; messages: Message[]; attendee?: Match }>(`support/${id}?after=${lastId.current}`);
+      const data = await request<{ thread: Thread; messages: Message[]; attendee?: Match }>(`support/${id}?after=${lastId.current}`);
       setThread(data.thread);
       if (data.attendee !== undefined) setMatch(data.attendee);
       if (data.messages.length) {
@@ -152,7 +152,7 @@ function Conversation({ id, username, active, onBack, onFailed }: {
     } finally {
       loading.current = false;
     }
-  }, [id, onBack, onFailed]);
+  }, [id, onBack, onFailed, request]);
 
   useEffect(() => {
     if (!active) return;
@@ -169,7 +169,7 @@ function Conversation({ id, username, active, onBack, onFailed }: {
     setBusy(true);
     setError('');
     try {
-      await api(`support/${id}/messages`, { method: 'POST', body: { message: text } });
+      await request(`support/${id}/messages`, { method: 'POST', body: { message: text } });
       setDraft('');
       await load();
     } catch (problem) {
@@ -181,7 +181,7 @@ function Conversation({ id, username, active, onBack, onFailed }: {
     setBusy(true);
     setError('');
     try {
-      const data = await api<{ thread: Thread }>(`support/${id}`, { method: 'PATCH', body });
+      const data = await request<{ thread: Thread }>(`support/${id}`, { method: 'PATCH', body });
       setThread(data.thread);
       await load();
     } catch (problem) {

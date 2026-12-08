@@ -16,23 +16,23 @@
 .app * {
   box-sizing: border-box;
 }
-.app h1 {
+.app h1:where(:not([data-isolate] *)) {
   font-size: 2rem;
   letter-spacing: -0.03em;
 }
-.app h2 {
+.app h2:where(:not([data-isolate] *)) {
   font-size: 1.2rem;
   overflow-wrap: anywhere;
 }
 .app p {
   overflow-wrap: anywhere;
 }
-.app button,
-.app input,
-.app select {
+.app button:where(:not([data-isolate] *)),
+.app input:where(:not([data-isolate] *)),
+.app select:where(:not([data-isolate] *)) {
   font: inherit;
 }
-.app button {
+.app button:where(:not([data-isolate] *)) {
   min-height: 44px;
   padding: 10px 18px;
   color: var(--ink);
@@ -41,28 +41,28 @@
   border-radius: 24px;
   cursor: pointer;
 }
-.app button:hover {
+.app button:where(:not([data-isolate] *)):hover {
   background: #60364a;
 }
-.app button:active {
+.app button:where(:not([data-isolate] *)):active {
   scale: 0.96;
 }
-.app button:disabled {
+.app button:where(:not([data-isolate] *)):disabled {
   opacity: 0.5;
   cursor: default;
 }
-.app :focus-visible {
+.app :focus-visible:where(:not([data-isolate] *)) {
   outline: 2px solid #ffd5bf;
   outline-offset: 4px;
 }
-.app label {
+.app label:where(:not([data-isolate] *)) {
   display: grid;
   gap: 7px;
   color: var(--muted);
   margin: 18px 0;
 }
-.app input:not([type="checkbox"]),
-.app select {
+.app input:where(:not([data-isolate] *)):not([type="checkbox"]),
+.app select:where(:not([data-isolate] *)) {
   width: 100%;
   min-width: 0;
   padding: 12px;
@@ -72,7 +72,7 @@
   color: var(--ink);
   font-size: 16px;
 }
-.app input[type="checkbox"] {
+.app input[type="checkbox"]:where(:not([data-isolate] *)) {
   width: 20px;
   height: 20px;
   vertical-align: middle;
@@ -253,7 +253,7 @@
   background: #edb0c5;
   color: #25131b;
 }
-.app button {
+.app button:where(:not([data-isolate] *)) {
   transition: background 160ms ease-out;
 }
 .app details {
@@ -275,8 +275,8 @@
 .app a {
   color: inherit;
 }
-.app h1,
-.app h2 {
+.app h1:where(:not([data-isolate] *)),
+.app h2:where(:not([data-isolate] *)) {
   line-height: 1.25;
 }
 .app .editor a {
@@ -871,4 +871,10 @@
 }
 .app .stat span {
   text-transform: none;
+}
+
+/* Help desk tab */
+.helpDeskIntro {
+  margin: 0 0 14px;
+  color: var(--muted);
 }

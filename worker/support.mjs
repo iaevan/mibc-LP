@@ -7,6 +7,7 @@
 // gets a random secret; only its hash is stored, and every later request for
 // that chat must present it.
 import { randomHex, sha256Hex } from './ticketing-shared.mjs';
+import { DEFAULT_FAQ, DEFAULT_GREETING } from './support-defaults.mjs';
 
 export const PUBLIC_SUPPORT_API = '/api/support/';
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -65,8 +66,149 @@ async function ensureSchema(env) {
       created_at INTEGER NOT NULL
     )`),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS support_messages_thread ON support_messages (thread_id, id)'),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS support_faq (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position INTEGER NOT NULL,
+      topic TEXT NOT NULL,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      updated_by TEXT
+    )`),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS support_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT)'),
   ]);
+  // Copy the starting questions in once. The marker row stops them coming back
+  // after someone deliberately deletes every question.
+  const seeded = await env.DB.prepare("SELECT 1 FROM support_settings WHERE key = 'faq_seeded'").first();
+  if (!seeded) {
+    const now = Date.now();
+    await env.DB.batch([
+      ...DEFAULT_FAQ.map((item, index) => env.DB.prepare(
+        'INSERT INTO support_faq (position, topic, question, answer, active, updated_at) VALUES (?, ?, ?, ?, 1, ?)',
+      ).bind(index + 1, item.topic, item.question, item.answer.join('\n\n'), now)),
+      env.DB.prepare("INSERT OR IGNORE INTO support_settings (key, value, updated_at) VALUES ('faq_seeded', '1', ?)").bind(now),
+    ]);
+  }
   schemaReady = true;
+}
+
+// ---------- Preset questions ----------
+
+const MAX_FAQ = 40;
+
+function splitAnswer(text) {
+  return String(text).split(/\n\s*\n/).map(part => part.trim()).filter(Boolean);
+}
+
+function toFaq(row) {
+  return {
+    id: row.id,
+    position: row.position,
+    topic: row.topic,
+    question: row.question,
+    answer: row.answer,
+    active: Boolean(row.active),
+    updatedAt: row.updated_at,
+    updatedBy: row.updated_by,
+  };
+}
+
+async function readGreeting(env) {
+  const row = await env.DB.prepare("SELECT value, updated_at, updated_by FROM support_settings WHERE key = 'greeting'").first();
+  return { greeting: row?.value || DEFAULT_GREETING, greetingUpdatedAt: row?.updated_at ?? null, greetingUpdatedBy: row?.updated_by ?? null };
+}
+
+async function publicFaq(env) {
+  const [{ results }, { greeting }] = await Promise.all([
+    env.DB.prepare('SELECT id, topic, question, answer FROM support_faq WHERE active = 1 ORDER BY position, id').all(),
+    readGreeting(env),
+  ]);
+  return new Response(JSON.stringify({
+    greeting,
+    questions: results.map(row => ({ id: String(row.id), topic: row.topic, question: row.question, answer: splitAnswer(row.answer) })),
+  }), {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      // Short, so edits reach visitors within half a minute.
+      'cache-control': 'public, max-age=30',
+      'x-robots-tag': 'noindex, nofollow',
+    },
+  });
+}
+
+function faqFields(body, partial) {
+  const fields = {};
+  if (!partial || 'question' in body) {
+    fields.question = cleanLine(body.question, 140);
+    if (!fields.question) throw new SupportError(400, 'Write the question');
+  }
+  if (!partial || 'answer' in body) {
+    fields.answer = splitAnswer(cleanText(body.answer, 2000)).join('\n\n');
+    if (!fields.answer) throw new SupportError(400, 'Write the answer');
+  }
+  if (!partial || 'topic' in body) {
+    fields.topic = cleanLine(body.topic, MAX_TOPIC) || cleanLine(body.question, MAX_TOPIC) || fields.question?.slice(0, MAX_TOPIC);
+  }
+  if ('active' in body) fields.active = body.active ? 1 : 0;
+  return fields;
+}
+
+async function listFaq(env) {
+  const [{ results }, greeting] = await Promise.all([
+    env.DB.prepare('SELECT * FROM support_faq ORDER BY position, id').all(),
+    readGreeting(env),
+  ]);
+  return json({ questions: results.map(toFaq), ...greeting, defaultGreeting: DEFAULT_GREETING });
+}
+
+async function handleFaqAdmin(request, env, path, username) {
+  const method = request.method;
+  const now = Date.now();
+  if (path === 'support/faq' && method === 'GET') return listFaq(env);
+  if (path === 'support/faq' && method === 'POST') {
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n, COALESCE(MAX(position), 0) AS last FROM support_faq').first();
+    if ((count?.n ?? 0) >= MAX_FAQ) throw new SupportError(400, `You can have up to ${MAX_FAQ} questions. Delete one first.`);
+    const fields = faqFields(await readJson(request), false);
+    await env.DB.prepare('INSERT INTO support_faq (position, topic, question, answer, active, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind((count?.last ?? 0) + 1, fields.topic, fields.question, fields.answer, fields.active ?? 1, now, username).run();
+    return listFaq(env);
+  }
+  if (path === 'support/faq/order' && method === 'POST') {
+    const body = await readJson(request);
+    const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter(Number.isSafeInteger).slice(0, MAX_FAQ) : [];
+    if (!ids.length) throw new SupportError(400, 'Nothing to reorder');
+    await env.DB.batch(ids.map((id, index) => env.DB.prepare('UPDATE support_faq SET position = ? WHERE id = ?').bind(index + 1, id)));
+    return listFaq(env);
+  }
+  if (path === 'support/greeting' && method === 'PUT') {
+    const text = cleanText((await readJson(request)).greeting, 400);
+    if (text) {
+      await env.DB.prepare("INSERT INTO support_settings (key, value, updated_at, updated_by) VALUES ('greeting', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+        .bind(text, now, username).run();
+    } else {
+      await env.DB.prepare("DELETE FROM support_settings WHERE key = 'greeting'").run();
+    }
+    return listFaq(env);
+  }
+  const match = path.match(/^support\/faq\/(\d+)$/);
+  if (match) {
+    const id = Number(match[1]);
+    if (method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM support_faq WHERE id = ?').bind(id).run();
+      return listFaq(env);
+    }
+    if (method === 'PATCH') {
+      const fields = faqFields(await readJson(request), true);
+      const keys = Object.keys(fields);
+      if (!keys.length) throw new SupportError(400, 'Nothing to change');
+      const result = await env.DB.prepare(`UPDATE support_faq SET ${keys.map(key => `${key} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(...keys.map(key => fields[key]), now, username, id).run();
+      if (!result.meta.changes) throw new SupportError(404, 'Question not found');
+      return listFaq(env);
+    }
+  }
+  return null;
 }
 
 function cleanText(value, max) {
@@ -193,6 +335,7 @@ async function publicRoute(request, env) {
   }
   await ensureSchema(env);
   const path = url.pathname.slice(PUBLIC_SUPPORT_API.length).replace(/\/$/, '');
+  if (path === 'faq' && method === 'GET') return publicFaq(env);
   if (path === 'threads' && method === 'POST') return createThread(request, env);
 
   const match = path.match(/^threads\/([^/]+)(\/messages|\/close)?$/);
@@ -340,10 +483,75 @@ export async function handleSupportAdminApi(request, env, path, username) {
   const method = request.method;
   if (path === 'support' && method === 'GET') return listThreads(env, url);
   if (path === 'support/summary' && method === 'GET') return json(await supportSummary(env));
+  if (path.startsWith('support/faq') || path === 'support/greeting') {
+    const response = await handleFaqAdmin(request, env, path, username);
+    if (response) return response;
+  }
   const match = path.match(/^support\/(\d+)(\/messages)?$/);
   const id = match ? Number(match[1]) : 0;
   if (match && !match[2] && method === 'GET') return openThread(env, url, id);
   if (match && !match[2] && method === 'PATCH') return staffUpdate(request, env, id, username);
   if (match && match[2] === '/messages' && method === 'POST') return staffReply(request, env, id, username);
   return null;
+}
+
+// ---------- Campaign admin access (/admin), for main admins and helpers ----------
+// Their accounts live in the separate campaign service, so each request is
+// checked by asking that service who the campaign_session cookie belongs to.
+// Answers are remembered for a minute so live chat polling stays cheap.
+
+export const ADMIN_SUPPORT_PREFIX = '/api/campaigns/support';
+const ADMIN_CHECK_MS = 60_000;
+const adminSessions = new Map();
+
+async function campaignAdmin(request, env) {
+  const token = (request.headers.get('cookie') || '').match(/(?:^|;\s*)campaign_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+  if (!token) return null;
+  const key = await sha256Hex(`admin-session:${token}`);
+  const now = Date.now();
+  const cached = adminSessions.get(key);
+  if (cached && cached.until > now) return cached.me;
+  if (!env.CAMPAIGN_API_ORIGIN) throw new SupportError(503, 'Admin sign in is not available right now');
+  let response;
+  try {
+    response = await fetch(`${env.CAMPAIGN_API_ORIGIN}/api/campaigns/session`, {
+      headers: {
+        cookie: `campaign_session=${token}`,
+        ...(env.CAMPAIGN_GATEWAY_TOKEN ? { 'x-campaign-gateway': env.CAMPAIGN_GATEWAY_TOKEN } : {}),
+        'x-campaign-client-ip': request.headers.get('cf-connecting-ip') || 'unknown',
+      },
+    });
+  } catch {
+    throw new SupportError(503, 'Could not check your sign in. Try again.');
+  }
+  if (response.status === 401) { adminSessions.delete(key); return null; }
+  if (!response.ok) throw new SupportError(503, 'Could not check your sign in. Try again.');
+  const data = await response.json().catch(() => null);
+  if (!data?.username) return null;
+  const me = { username: String(data.username), name: String(data.name || data.username), role: data.role === 'helper' ? 'helper' : 'admin' };
+  if (adminSessions.size > 500) adminSessions.clear();
+  adminSessions.set(key, { me, until: now + ADMIN_CHECK_MS });
+  return me;
+}
+
+export async function handleAdminSupport(request, env) {
+  try {
+    if (!env.DB) throw new SupportError(503, 'Support is not available right now');
+    const url = new URL(request.url);
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) throw new SupportError(403, 'Cross origin request blocked');
+    }
+    const me = await campaignAdmin(request, env);
+    if (!me) throw new SupportError(401, 'Please sign in');
+    const path = url.pathname.slice('/api/campaigns/'.length).replace(/\/$/, '');
+    if (path === 'support/me' && request.method === 'GET') return json(me);
+    const response = await handleSupportAdminApi(request, env, path, me.name);
+    if (response) return response;
+    throw new SupportError(404, 'Not found');
+  } catch (error) {
+    if (error instanceof SupportError) return json({ error: error.message }, error.status);
+    console.error('Admin support API error', error);
+    return json({ error: 'Something went wrong. Try again.' }, 500);
+  }
 }

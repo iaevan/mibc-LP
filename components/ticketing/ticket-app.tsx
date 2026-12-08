@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { api, ApiError, formatTime, getActiveEvent, normalizeToken, setActiveEvent, type Attendee, type Bootstrap, type CheckInResult, type EventInfo, type SupportSummary } from './api';
 import { Dashboard } from './dashboard';
 import { MailPanel } from './mail';
-import { SupportPanel } from './support';
+import { HelpDesk } from './help-desk';
 import { signal } from './feedback';
 import { Scanner } from './scanner';
 import styles from './ticketing.module.css';
@@ -265,7 +265,7 @@ export function TicketApp() {
         )}
         {tab === 'support' && (
           <section className={styles.panel}>
-            <SupportPanel active={tab === 'support'} username={username} onUnauthorized={signedOut} onSummary={setSupport} />
+            <HelpDesk active={tab === 'support'} username={username} request={api} onUnauthorized={signedOut} onSummary={setSupport} />
           </section>
         )}
       </main>

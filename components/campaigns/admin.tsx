@@ -6,6 +6,7 @@ import { ApiError, SIGNED_OUT, api, useTask, type Me } from "./api";
 import { ListView, ListsHome } from "./lists";
 import { EmailView, EmailsHome } from "./emails";
 import { ActivityLog } from "./activity";
+import { AdminHelpDesk } from "./help-desk";
 
 // The address bar remembers the open screen, so a reload keeps your place.
 function useRoute() {
@@ -88,7 +89,14 @@ export function CampaignAdmin() {
 
   const [section, id] = route.split("/");
   const admin = me.role === "admin";
-  const tab = admin && (section === "emails" || section === "email") ? "emails" : admin && section === "activity" ? "activity" : "lists";
+  const tab =
+    section === "helpdesk"
+      ? "helpdesk"
+      : admin && (section === "emails" || section === "email")
+        ? "emails"
+        : admin && section === "activity"
+          ? "activity"
+          : "lists";
   return (
     <div className={styles.app}>
       <header className={styles.header}>
@@ -98,6 +106,9 @@ export function CampaignAdmin() {
         <nav className={styles.tabs} aria-label="Sections">
           <button aria-current={tab === "lists" ? "page" : undefined} onClick={() => go("lists")}>
             Team lists
+          </button>
+          <button aria-current={tab === "helpdesk" ? "page" : undefined} onClick={() => go("helpdesk")}>
+            Help desk
           </button>
           {admin && (
             <>
@@ -138,6 +149,7 @@ export function CampaignAdmin() {
             <EmailsHome open={(emailId) => go(`email/${emailId}`)} />
           ))}
         {tab === "activity" && <ActivityLog />}
+        {tab === "helpdesk" && <AdminHelpDesk me={me} />}
       </main>
     </div>
   );

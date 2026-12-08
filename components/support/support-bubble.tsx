@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { usePathname } from 'next/navigation';
-import { SUPPORT_FAQ, SUPPORT_GREETING, SUPPORT_OTHER_TOPIC, type SupportFaq } from '@/lib/support-faq';
+import { FALLBACK_SUPPORT, SUPPORT_OTHER_TOPIC, type SupportContent, type SupportFaq } from '@/lib/support-faq';
 import styles from './support.module.css';
 
 type Status = 'open' | 'answered' | 'closed';
@@ -68,8 +68,10 @@ export function SupportBubble() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState('');
+  const [content, setContent] = useState<SupportContent | null>(null);
 
   const lastId = useRef(0);
+  const contentRequested = useRef(false);
   const polling = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -141,11 +143,26 @@ export function SupportBubble() {
 
   if (hidden) return null;
 
+  // Questions are edited by the team in the Help desk screens. Fetch them once,
+  // when the visitor first reaches for the bubble.
+  function loadContent() {
+    if (contentRequested.current) return;
+    contentRequested.current = true;
+    fetch('/api/support/faq')
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error('faq'))))
+      .then((data: SupportContent) => {
+        if (!Array.isArray(data?.questions) || typeof data.greeting !== 'string') throw new Error('faq');
+        setContent(data);
+      })
+      .catch(() => setContent(FALLBACK_SUPPORT));
+  }
+
   function toggle() {
     const next = !open;
     setOpen(next);
     setError('');
     if (next) {
+      loadContent();
       setView(saved ? 'chat' : view === 'chat' ? 'menu' : view);
       if (saved && lastId.current > saved.seen) {
         const seen = { ...saved, seen: lastId.current };
@@ -252,9 +269,9 @@ export function SupportBubble() {
 
           {view === 'menu' && (
             <div className={styles.body}>
-              <p className={styles.bot}>{SUPPORT_GREETING}</p>
+              {content && <p className={styles.bot}>{content.greeting}</p>}
               <ul className={styles.questions}>
-                {SUPPORT_FAQ.map((item, index) => (
+                {content === null ? <li className={styles.system}>Loading questions…</li> : content.questions.map((item, index) => (
                   <li key={item.id}>
                     <button type="button" onClick={() => pick(item)} data-autofocus={index === 0 ? '' : undefined}>{item.question}</button>
                   </li>
@@ -292,7 +309,7 @@ export function SupportBubble() {
               <label className={styles.field}>
                 <span>Topic</span>
                 <select name="topic" defaultValue={faq?.topic ?? SUPPORT_OTHER_TOPIC}>
-                  {SUPPORT_FAQ.map(item => <option key={item.id} value={item.topic}>{item.topic}</option>)}
+                  {[...new Set((content ?? FALLBACK_SUPPORT).questions.map(item => item.topic))].filter(topic => topic !== SUPPORT_OTHER_TOPIC).map(topic => <option key={topic} value={topic}>{topic}</option>)}
                   <option value={SUPPORT_OTHER_TOPIC}>{SUPPORT_OTHER_TOPIC}</option>
                 </select>
               </label>
@@ -359,6 +376,8 @@ export function SupportBubble() {
         aria-expanded={open}
         aria-label={open ? 'Close help' : unread ? `Help, ${unread} new ${unread === 1 ? 'reply' : 'replies'}` : 'Need help? Chat with MIBC'}
         onClick={toggle}
+        onPointerEnter={loadContent}
+        onFocus={loadContent}
       >
         {open
           ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
