@@ -1,2 +1,6 @@
 # Shell scripts run inside the Linux container and must keep LF line endings.
 *.sh text eol=lf
+
+# Next.js rewrites this file with LF inside the container. Keeping LF here
+# stops it showing as changed on Windows after every Docker run.
+next-env.d.ts text eol=lf

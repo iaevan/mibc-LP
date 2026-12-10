@@ -63,7 +63,7 @@ Pushing to `main` publishes the site through Cloudflare's GitHub pipeline, so mo
 
 ## When something goes wrong
 
-- **Port already in use:** another program or an old container is using 3000 or 8787. Run `docker compose down`, or close the other program.
+- **Port already in use:** another program or an old container is using 3000 or 8787. Run `docker compose down`, or close the other program. Closing the terminal or stopping a preview from an app can leave the container running in the background; `docker compose down` stops it.
 - **Changes do not show in the preview:** save the file again, or run `docker compose restart site`.
 - **Packages look broken:** run `docker compose down -v`, then `docker compose up site`. The `-v` deletes only the package and build cache volumes, never your files.
 - **Two commands right after packages changed:** wait for the first one to finish installing before starting the second.
@@ -74,6 +74,7 @@ Pushing to `main` publishes the site through Cloudflare's GitHub pipeline, so mo
 - `Dockerfile`: Node 24 on Debian, plus the start-up script.
 - `compose.yaml`: mounts the project folder at `/app`. Packages live in the `node_modules` volume and the Next.js cache in the `next_cache` volume, so they never mix with a Windows `node_modules` folder.
 - `docker/entrypoint.sh`: installs packages on the first run and whenever `package-lock.json` changes.
+- `next.config.ts`: Windows does not tell the container when a file changes, so inside Docker the dev server checks for changes every second instead. This only applies inside Docker.
 - `.github/workflows/docker-check.yml`: GitHub builds the site inside this container whenever the Docker files or packages change, so a broken setup shows up there first.
 
 ## Using Claude
