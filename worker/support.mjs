@@ -8,6 +8,7 @@
 // that chat must present it.
 import { randomHex, sha256Hex } from './ticketing-shared.mjs';
 import { DEFAULT_FAQ, DEFAULT_GREETING } from './support-defaults.mjs';
+import { json } from './http.mjs';
 
 export const PUBLIC_SUPPORT_API = '/api/support/';
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -25,12 +26,6 @@ export class SupportError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' },
-  });
-}
 
 let schemaReady = false;
 // Same tables as migrations/0005_support.sql, so the feature works on first deploy.

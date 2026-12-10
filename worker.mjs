@@ -6,19 +6,22 @@ import { ADMIN_SUPPORT_PREFIX, PUBLIC_SUPPORT_API, handleAdminSupport, handlePub
 const PREFIX = '/mibc-pulse';
 const PROJECT_TOKEN = 'phc_DbtF2v2rM5f4jj4quFvWzDebRTytBxvbhKNsLvgc2Zim';
 
+// True for "/admin" and anything below it, like "/admin/emails/".
+const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Help desk screens inside /admin. Handled here, not by the campaign service.
-    if (url.pathname === ADMIN_SUPPORT_PREFIX || url.pathname.startsWith(`${ADMIN_SUPPORT_PREFIX}/`)) return handleAdminSupport(request, env);
-    if (url.pathname === '/api/campaigns' || url.pathname.startsWith('/api/campaigns/')) return campaignGateway(request, env);
-    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return serveAdmin(request, env);
+    if (under(url.pathname, ADMIN_SUPPORT_PREFIX)) return handleAdminSupport(request, env);
+    if (under(url.pathname, '/api/campaigns')) return campaignGateway(request, env);
+    if (under(url.pathname, '/admin')) return serveAdmin(request, env);
     if (url.pathname.startsWith(API_PREFIX)) return handleTicketApi(request, env, ctx);
     if (url.pathname.startsWith(PUBLIC_SUPPORT_API)) return handlePublicSupportApi(request, env);
     if (url.pathname.startsWith(PUBLIC_CASE_API)) return handlePublicCaseApi(request, env, ctx);
-    if (url.pathname === '/case' || url.pathname.startsWith('/case/')) return serveCasePage(request, env, '/case/', ctx);
-    if (url.pathname === '/casemanagement' || url.pathname.startsWith('/casemanagement/')) return serveCasePage(request, env, '/casemanagement/');
-    if (url.pathname === '/ticketmanagement' || url.pathname.startsWith('/ticketmanagement/')) return serveTicketPage(request, env);
+    if (under(url.pathname, '/case')) return serveCasePage(request, env, '/case/', ctx);
+    if (under(url.pathname, '/casemanagement')) return serveCasePage(request, env, '/casemanagement/');
+    if (under(url.pathname, '/ticketmanagement')) return serveTicketPage(request, env);
     if (!url.pathname.startsWith(`${PREFIX}/`)) return env.ASSETS.fetch(request);
 
     const path = url.pathname.slice(PREFIX.length);

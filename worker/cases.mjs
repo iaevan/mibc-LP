@@ -4,6 +4,7 @@
 // in the TICKET_IMAGES KV namespace under a "case-file:" prefix, so no new
 // Cloudflare resources are needed.
 import { createToken } from './ticketing-shared.mjs';
+import { json } from './http.mjs';
 
 export const PUBLIC_CASE_API = '/api/cases/';
 export const MAX_CASE_BYTES = 25 * 1024 * 1024; // KV values are capped at 25 MiB.
@@ -15,12 +16,6 @@ export class CaseError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function json(body, status = 200, headers = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', ...headers },
-  });
-}
 
 let schemaReady = false;
 // The table is also in migrations/0004_cases.sql. Creating it here as well means
