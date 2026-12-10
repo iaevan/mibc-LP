@@ -16,15 +16,15 @@ Earlier design concepts for the recruitment page are kept in `archive/layouts/` 
 
 ## Run locally
 
+The team works inside Docker, so you need Docker Desktop but not Node. Setup, commands and troubleshooting are in [docs/docker.md](docs/docker.md).
+
 ```sh
-npm install
-npm run dev        # site only, at http://localhost:3000
-npm run typecheck
-npm run build      # static export to out/, then the site checks
-npm run cloudflare:dev   # the full Worker, after a build
+docker compose up site                       # live preview at http://localhost:3000
+docker compose up worker                     # the full Worker at http://localhost:8787
+docker compose run --rm site npm run build   # production build and site checks
 ```
 
-`npm run build` runs `scripts/check-site.mjs`, which verifies indexing, canonical and social URLs, structured data, the sitemap and the noindex error page.
+Every `npm` command in this README runs inside the container: put `docker compose run --rm site` in front of it. `npm run build` exports the site to `out/` and runs `scripts/check-site.mjs`, which verifies indexing, canonical and social URLs, structured data, the sitemap and the noindex error page.
 
 ## Deploy
 

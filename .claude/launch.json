@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "site",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "up", "site"],
+      "port": 3000
+    },
+    {
+      "name": "worker",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "up", "worker"],
+      "port": 8787
+    }
+  ]
+}
