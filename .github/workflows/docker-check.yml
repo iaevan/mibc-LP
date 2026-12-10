@@ -1,0 +1,45 @@
+# Builds the site inside the team's Docker container whenever the Docker
+# setup or the packages change, so a broken setup shows up here first.
+name: Docker check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - docker/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/docker-check.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - docker/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/docker-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The container runs as the node user, who must be able to write out/.
+      - name: Let the container write to the checkout
+        run: chmod -R a+rwX .
+
+      - name: Build the image
+        run: docker compose build site
+
+      - name: Build the site and run the site checks
+        run: docker compose run --rm -T site npm run build

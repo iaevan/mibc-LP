@@ -1,0 +1,4 @@
+# The image only needs the start-up script. The project folder is mounted at
+# run time, so nothing else (including tickets/ and .env) goes into the image.
+*
+!docker/

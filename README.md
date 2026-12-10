@@ -34,19 +34,14 @@ A floating navigator switches between the five concepts. Every final application
 
 ## Run locally
 
-```sh
-npm install
-npm run dev
-```
-
-Open http://localhost:3000. For a production preview:
+The team works inside Docker, so you need Docker Desktop but not Node. Setup, commands and troubleshooting are in [docs/docker.md](docs/docker.md).
 
 ```sh
-npm run build
-npm start
+docker compose up site                       # live preview at http://localhost:3000
+docker compose run --rm site npm run build   # production build and site checks
 ```
 
-`npm run typecheck` checks TypeScript. The build produces the complete static website in `out/`.
+Every `npm` command in this README runs inside the container: put `docker compose run --rm site` in front of it. For example, `docker compose run --rm site npm run typecheck` checks TypeScript. The build produces the complete static website in `out/`.
 
 ## Deploy to Cloudflare Workers
 
