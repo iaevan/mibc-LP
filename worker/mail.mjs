@@ -8,6 +8,7 @@
 
 import { renderEmail, ticketFileNameFor } from './mail-template.mjs';
 import { sha256Hex } from './ticketing-shared.mjs';
+import { json } from './http.mjs';
 
 const STUCK_MS = 10 * 60 * 1000;
 const MAX_FAILURES_IN_ROW = 3;
@@ -16,12 +17,6 @@ export class MailError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' },
-  });
-}
 
 async function readBody(request) {
   try { return await request.json(); } catch { return {}; }

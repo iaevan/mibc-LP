@@ -1,74 +1,38 @@
-# Beyond the Ordinary: MIBC Recruitment
+# NSU MIBC website
 
-## Current live version
+Live at https://nsumibc.online/. One Cloudflare Worker (`worker.mjs`, config in `wrangler.jsonc`) serves the static Next.js site from `out/` and these tools:
 
-Only the Signal layout at `/` is published. The other four layouts are retained in `archive/layouts/` and are not exported or available on the live site. The layout switcher has been removed. The supplied official club logo is used in the header and footer, with phone navigation, readable content, and a compact single-column recruitment flow.
+| System | Who uses it | Address | Code |
+| --- | --- | --- | --- |
+| Recruitment page | Everyone | `/` | `app/page.tsx`, `lib/content.ts` |
+| Help bubble and support chats | Visitors; organizers answer | bubble on every page | `worker/support.mjs`, `components/support/` |
+| Ticket desk (events, QR scan, ticket emails) | Organizers | `/ticketmanagement/` | `worker/ticketing.mjs`, `worker/mail.mjs`, `components/ticketing/` |
+| Case files | Organizers upload, participants read | `/casemanagement/`, `/case/<code>/` | `worker/cases.mjs`, `components/cases/` |
+| Email campaigns and help desk | Admins and helpers | `/admin/` | `worker/campaigns/`, `components/campaigns/` |
 
-The sections below describe the original five-layout concept collection.
+The ticket desk, case files and support data share the `mibc-tickets` D1 database and the `TICKET_IMAGES` KV namespace. Email campaigns run as a separate Worker (`mibc-campaigns`, `wrangler.campaigns.jsonc`) with its own database and logins; the main Worker forwards `/api/campaigns/*` to it. Page analytics go through PostHog (see `POSTHOG.md`).
 
-Five complete, responsive recruitment landing pages for the **Marketing and International Business Club of North South University**. Built in Next.js with a static export, original campaign copy, local fonts, and one generated artwork.
-
-Live website: https://nsumibc.online/
-
-## Social link previews
-
-The current Recruitment 10.0 page uses `public/og/mibc-recruitment-10-v2.jpg` for Open Graph previews and X's large-image card. The image is a public 1200×630 JPEG with a prominent “Join the recruitment” call to action. `app/layout.tsx` defines the production URL, canonical link, preview title, description, image dimensions, and image alt text. These tags are included in static HTML, so preview crawlers do not need JavaScript.
-
-The generated artwork's exact prompt is in `docs/og-image-v2-prompt.txt`. Keep future image filenames versioned and update both Open Graph and X metadata when replacing the artwork. Social apps cache previews independently; an already-shared URL may need a fresh scrape or platform cache refresh. Search indexing is enabled for the production homepage. `robots.txt` permits public assets and points crawlers to the root-only `sitemap.xml`. `lib/site.ts` defines the canonical domain and factual Organization, WebSite, and WebPage structured data. The registration destination in `lib/content.ts` still needs the actual recruitment form URL.
-
-## Production checks
-
-Run `npm run build` before publishing. It automatically runs the site checks; `npm run check:site` reruns them against an existing export. The checks verify indexing, canonical and social URLs, structured data, a single-page sitemap, responsive hero assets, and the noindex error page. The site is statically exported, so content and navigation remain available without JavaScript and no database or application server is involved. Cloudflare serves the files with the caching and security headers in `public/_headers`.
-
-## Preview the five layouts
-
-| Layout | Route | Direction |
-| --- | --- | --- |
-| Signal | `/` | Cinematic burgundy, a crimson glass sculpture, and angular linework |
-| Edition | `/edition/` | Warm paper, magazine typography, and an interactive campaign poster |
-| Orbit | `/orbit/` | Dark atlas, an interactive dotted globe, and topic controls |
-| Studio | `/studio/` | Bold coral, oversized typography, paper artifacts, and discipline accordions |
-| Invitation | `/invitation/` | Burgundy and ivory, a sticky invitation panel, and a personal letter |
-
-A floating navigator switches between the five concepts. Every final application button links to **https://forms.google.com**.
+Earlier design concepts for the recruitment page are kept in `archive/layouts/` and are not published.
 
 ## Run locally
 
 ```sh
 npm install
-npm run dev
+npm run dev        # site only, at http://localhost:3000
+npm run typecheck
+npm run build      # static export to out/, then the site checks
+npm run cloudflare:dev   # the full Worker, after a build
 ```
 
-Open http://localhost:3000. For a production preview:
+`npm run build` runs `scripts/check-site.mjs`, which verifies indexing, canonical and social URLs, structured data, the sitemap and the noindex error page.
 
-```sh
-npm run build
-npm start
-```
+## Deploy
 
-`npm run typecheck` checks TypeScript. The build produces the complete static website in `out/`.
+Pushing to `main` deploys through Cloudflare's GitHub integration. `npm run deploy` deploys the main Worker directly, and `npm run deploy:campaigns` the campaign Worker (also deployed by `.github/workflows/campaign-deploy.yml`).
 
-## Deploy to Cloudflare Workers
+## Social link previews
 
-The project is configured as the **mibc-recruitment** Worker in `wrangler.jsonc`. With Wrangler logged in to the configured account, deploy all five pages with:
-
-```sh
-npm run deploy
-```
-
-This builds the Next.js static export and uploads `out/` using the project’s local Wrangler installation. Direct page links use trailing slashes, and unknown routes return the exported 404 page. For a local Cloudflare preview, run `npm run build` followed by `npm run cloudflare:dev`.
-
-The Worker serves static assets directly and does not require secrets, environment variables, or a server adapter. Generate configuration types after changing Wrangler settings with `npx wrangler types --include-runtime false`.
-
-Official reference: https://developers.cloudflare.com/workers/static-assets/get-started/
-
-### Alternative: Cloudflare Pages
-
-For **Cloudflare Pages**, choose the Next.js Static HTML Export preset, use `npm run build` as the build command, and set `out` as the output directory. No environment variables, database, API keys, or server runtime are required.
-
-This project uses no request-time Next.js features.
-
-Official reference: https://developers.cloudflare.com/pages/framework-guides/nextjs/deploy-a-static-nextjs-site/
+`public/og/mibc-recruitment-10-v2.jpg` is the Open Graph and X preview image (1200×630). `app/layout.tsx` holds the canonical URL, preview title, description and image alt text, and `lib/site.ts` the structured data. Keep future image filenames versioned; social apps cache previews. The artwork prompt is in `docs/og-image-v2-prompt.txt`.
 
 ## Case files for participants
 
@@ -152,10 +116,9 @@ The club email workspace is available at `/admin/`. Its accounts, database, send
 ## Change the recruitment details
 
 - `lib/content.ts` holds the **FORM_URL**, FAQs, discipline copy, and layout links. Change FORM_URL once to update all application links.
-- `app/page.tsx`, `app/edition/page.tsx`, `app/orbit/page.tsx`, `app/studio/page.tsx`, and `app/invitation/page.tsx` hold each page’s original content.
+- `app/page.tsx` holds the page content.
 - `components/club-program.tsx` holds the three recruitment steps and four researched MIBC event summaries; `docs/event-sources.md` records their sources.
-- `app/globals.css` holds the shared system and five scoped themes.
-- `app/layout.tsx` holds shared metadata. Search indexing is disabled for these concept previews; change its robots setting when you select and publish a final page.
+- `app/globals.css` holds the styles and `app/layout.tsx` the shared metadata.
 
 **Beyond the Ordinary** is the proposed recruitment event name. Dates, official eligibility requirements, and recruitment deadlines were deliberately left out because they were not supplied. The drawn wordmark is a typographic concept; the original reference’s sponsor marks were not reused as current endorsements.
 

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'worker/campaigns/**'
+      - 'worker/ticketing-shared.mjs'
       - 'campaign-migrations/**'
       - 'wrangler.campaigns.jsonc'
       - 'package.json'

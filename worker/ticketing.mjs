@@ -6,6 +6,7 @@ import { DEFAULT_BODY, DEFAULT_SUBJECT } from './mail-template.mjs';
 import { ensureTicketSchema } from './ticketing-schema.mjs';
 import { CaseError, handleCaseAdminApi } from './cases.mjs';
 import { SupportError, handleSupportAdminApi, supportSummary } from './support.mjs';
+import { json } from './http.mjs';
 
 export const API_PREFIX = '/api/tm/';
 const DEFAULT_EVENT = 1;
@@ -26,17 +27,6 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function json(body, status = 200, headers = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-robots-tag': 'noindex, nofollow',
-      ...headers,
-    },
-  });
-}
 
 function toAttendee(row) {
   return {
