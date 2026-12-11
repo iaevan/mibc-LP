@@ -9,7 +9,10 @@ type Status = 'open' | 'answered' | 'closed';
 type Message = { id: number; sender: 'visitor' | 'staff' | 'system'; body: string; createdAt: number };
 type Thread = { code: string; topic: string; name: string; status: Status; createdAt: number };
 type Saved = { code: string; secret: string; seen: number };
-type View = 'menu' | 'answer' | 'form' | 'chat';
+type View = 'menu' | 'form' | 'chat';
+// The preset questions play out as a short chat on this browser only.
+type LogEntry = { id: number; who: 'me'; text: string; faq?: string } | { id: number; who: 'bot'; lines: string[]; faq?: string };
+const TYPING_MS = 650;
 
 const STORE_KEY = 'mibc-support-chat';
 const OPEN_POLL_MS = 4000;
@@ -69,6 +72,10 @@ export function SupportBubble() {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState('');
   const [content, setContent] = useState<SupportContent | null>(null);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [typing, setTyping] = useState(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const logId = useRef(0);
 
   const lastId = useRef(0);
   const contentRequested = useRef(false);
@@ -128,8 +135,14 @@ export function SupportBubble() {
   }, [saved, open, hidden, poll, thread?.status]);
 
   useEffect(() => {
-    if (open && view === 'chat') listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages, open, view]);
+    const list = listRef.current;
+    if (!open || view === 'form' || !list) return;
+    // A new answer scrolls to its first line, so a long answer is read from the top.
+    const answer = view === 'menu' && !typing ? list.querySelector<HTMLElement>('[data-latest]') : null;
+    list.scrollTo({ top: answer ? answer.offsetTop - 12 : list.scrollHeight, behavior: 'smooth' });
+  }, [messages, log, typing, open, view]);
+
+  useEffect(() => () => clearTimeout(typingTimer.current), []);
 
   useEffect(() => {
     if (!open) return;
@@ -172,10 +185,25 @@ export function SupportBubble() {
     }
   }
 
-  function pick(item: SupportFaq) {
+  function reply(me: string, bot: string[], faqId?: string) {
+    const meEntry: LogEntry = { id: ++logId.current, who: 'me', text: me, faq: faqId };
+    setLog(list => [...list, meEntry]);
+    setTyping(true);
+    clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => {
+      setTyping(false);
+      setLog(list => [...list, { id: ++logId.current, who: 'bot', lines: bot, faq: faqId }]);
+    }, TYPING_MS);
+  }
+
+  function ask(item: SupportFaq) {
     setFaq(item);
-    setView('answer');
     setError('');
+    reply(item.question, item.answer, item.id);
+  }
+
+  function thanks() {
+    reply('That helped, thanks', ['Glad to help. Pick another question any time, or talk to the team if you need a person.']);
   }
 
   async function createIssue(formEvent: FormEvent<HTMLFormElement>) {
@@ -234,6 +262,7 @@ export function SupportBubble() {
   function startOver() {
     forget();
     setFaq(null);
+    setLog([]);
     setView('menu');
   }
 
@@ -247,57 +276,58 @@ export function SupportBubble() {
   const unread = saved && !open ? messages.filter(item => item.sender !== 'visitor' && item.id > saved.seen).length : 0;
   const status = thread?.status;
   const statusText = status === 'closed' ? 'Solved' : status === 'answered' ? 'The team replied' : 'Waiting for the team';
+  const asked = new Set(log.filter(entry => entry.faq !== undefined).map(entry => entry.faq));
+  const lastWasAnswer = log.length > 0 && log[log.length - 1].who === 'bot' && log[log.length - 1].faq !== undefined;
+  const subtitle = view === 'chat' && thread
+    ? `${thread.code} · ${statusText}`
+    : 'Real club members, real answers';
 
   return (
     <div className={styles.root}>
       {open && (
-        <div ref={panelRef} className={styles.panel} role="dialog" aria-label="MIBC help desk">
+        <div ref={panelRef} className={styles.panel} role="dialog" aria-label="MIBC help">
           <header className={styles.header}>
-            {view !== 'menu' && !(view === 'chat' && saved) && (
-              <button type="button" className={styles.iconButton} aria-label="Back to questions" onClick={() => { setView('menu'); setError(''); }}>
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-              </button>
-            )}
-            <div className={styles.headerText}>
-              <strong>MIBC help desk</strong>
-              <span>{view === 'chat' && thread ? `${thread.code} · ${statusText}` : 'Tickets and events'}</span>
-            </div>
-            <button type="button" className={styles.iconButton} aria-label="Close help" onClick={() => { setOpen(false); launcherRef.current?.focus(); }}>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            <div className={styles.cover} aria-hidden="true" />
+            <button type="button" className={styles.close} aria-label="Close help" onClick={() => { setOpen(false); launcherRef.current?.focus(); }}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
+            <div className={styles.identity}>
+              <span className={styles.mark}><img src="/images/mibc-logo.webp" alt="" width="40" height="29" /></span>
+              <div className={styles.headerText}>
+                <strong>MIBC help</strong>
+                <span><i className={status === 'closed' ? styles.dotOff : styles.dot} aria-hidden="true" />{subtitle}</span>
+              </div>
+            </div>
           </header>
 
           {view === 'menu' && (
-            <div className={styles.body}>
-              {content && <p className={styles.bot}>{content.greeting}</p>}
-              <ul className={styles.questions}>
-                {content === null ? <li className={styles.system}>Loading questions…</li> : content.questions.map((item, index) => (
-                  <li key={item.id}>
-                    <button type="button" onClick={() => pick(item)} data-autofocus={index === 0 ? '' : undefined}>{item.question}</button>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" className={styles.talk} onClick={() => { setFaq(null); setView('form'); }}>
-                Something else? Chat with our team
-              </button>
-            </div>
-          )}
-
-          {view === 'answer' && faq && (
-            <div className={styles.body}>
-              <p className={styles.me}>{faq.question}</p>
-              <div className={styles.bot}>{faq.answer.map(line => <p key={line}>{line}</p>)}</div>
-              <p className={styles.ask}>Did this solve it?</p>
-              <div className={styles.choices}>
-                <button type="button" className={styles.secondary} onClick={() => setView('menu')} data-autofocus="">Yes, thanks</button>
-                <button type="button" className={styles.primary} onClick={() => setView('form')}>No, chat with the team</button>
-              </div>
+            <div ref={listRef} className={styles.body} aria-live="polite">
+              {content === null
+                ? <div className={styles.bot}><span className={styles.typing} aria-label="Loading"><i /><i /><i /></span></div>
+                : <p className={styles.bot}>{content.greeting}</p>}
+              {log.map(entry => (
+                entry.who === 'me'
+                  ? <p key={entry.id} className={styles.me}>{entry.text}</p>
+                  : <div key={entry.id} className={styles.bot} data-latest={entry.id === log[log.length - 1].id ? '' : undefined}>{entry.lines.map(line => <p key={line}>{line}</p>)}</div>
+              ))}
+              {typing && <div className={styles.bot}><span className={styles.typing} aria-label="MIBC is typing"><i /><i /><i /></span></div>}
+              {content && !typing && (
+                <div className={styles.replies}>
+                  {lastWasAnswer && (
+                    <button type="button" onClick={thanks} data-autofocus="">That helped, thanks</button>
+                  )}
+                  {content.questions.filter(item => !asked.has(item.id)).map((item, index) => (
+                    <button type="button" key={item.id} onClick={() => ask(item)} data-autofocus={!lastWasAnswer && index === 0 ? '' : undefined}>{item.question}</button>
+                  ))}
+                  <button type="button" className={styles.team} onClick={() => { setError(''); setView('form'); }}>Talk to the team</button>
+                </div>
+              )}
             </div>
           )}
 
           {view === 'form' && (
             <form className={styles.body} onSubmit={createIssue}>
-              <p className={styles.bot}>Tell us what is going on and a team member will reply right here. No email needed.</p>
+              <p className={styles.bot}>Tell us what is going on and a club member will reply right here. No email needed.</p>
               <label className={styles.field}>
                 <span>Your name</span>
                 <input name="name" required maxLength={60} autoComplete="name" data-autofocus="" />
@@ -314,30 +344,34 @@ export function SupportBubble() {
                 </select>
               </label>
               <label className={styles.field}>
-                <span>Describe the issue</span>
-                <textarea name="message" required minLength={5} maxLength={1000} rows={4} />
+                <span>What do you need?</span>
+                <textarea name="message" required minLength={5} maxLength={1000} rows={4} placeholder="A sentence or two is enough" />
               </label>
               {error && <p className={styles.error} role="alert">{error}</p>}
               <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Sending…' : 'Send to the team'}</button>
+              <button type="button" className={styles.back} onClick={() => { setView('menu'); setError(''); }}>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+                Back to questions
+              </button>
               <p className={styles.note}>Your chat is saved on this browser so you can come back to it.</p>
             </form>
           )}
 
           {view === 'chat' && (
             <>
-              <div ref={listRef} className={`${styles.body} ${styles.chat}`} aria-live="polite">
+              <div ref={listRef} className={styles.body} aria-live="polite">
                 {messages.map(item => (
                   item.sender === 'system'
                     ? <p key={item.id} className={styles.system}>{item.body}</p>
                     : (
-                      <div key={item.id} className={item.sender === 'visitor' ? styles.me : styles.team}>
+                      <div key={item.id} className={item.sender === 'visitor' ? styles.me : styles.bot}>
                         {item.sender === 'staff' && <b className={styles.author}>MIBC team</b>}
                         <p>{item.body}</p>
                         <time dateTime={new Date(item.createdAt).toISOString()}>{time(item.createdAt)}</time>
                       </div>
                     )
                 ))}
-                {!messages.length && <p className={styles.system}>Loading your chat…</p>}
+                {!messages.length && <div className={styles.bot}><span className={styles.typing} aria-label="Loading your chat"><i /><i /><i /></span></div>}
               </div>
               {error && <p className={`${styles.error} ${styles.chatError}`} role="alert">{error}</p>}
               {status === 'closed' ? (
@@ -353,12 +387,12 @@ export function SupportBubble() {
                       onKeyDown={onComposerKey}
                       rows={1}
                       maxLength={1000}
-                      placeholder="Write a message"
+                      placeholder="Type a message"
                       aria-label="Message"
                       data-autofocus=""
                     />
                     <button type="button" className={styles.send} onClick={() => void send()} disabled={busy || !draft.trim()} aria-label="Send">
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                     </button>
                   </div>
                   <button type="button" className={styles.solved} onClick={() => void markSolved()} disabled={busy}>My issue is solved</button>
@@ -379,9 +413,11 @@ export function SupportBubble() {
         onPointerEnter={loadContent}
         onFocus={loadContent}
       >
-        {open
-          ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-          : <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /><path d="M9 10.5h6M9 13.5h4" /></svg>}
+        <span className={styles.launcherIcon} aria-hidden="true">
+          <svg className={styles.iconChat} viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" /></svg>
+          <svg className={styles.iconClose} viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </span>
+        <span className={styles.launcherLabel}>{open ? 'Close' : 'Help'}</span>
         {!open && unread > 0 && <span className={styles.badge} aria-hidden="true">{unread}</span>}
       </button>
     </div>
